@@ -16,11 +16,12 @@ from zstandard import ZstdError
 
 from pricing import PRICE_CHECKED_AT, PRICE_SOURCES, price_for
 from readers import (
-    UNKNOWN_PROJECT, db_fingerprint, discover_antigravity, discover_codex,
-    read_antigravity, read_codex, titles,
+    UNKNOWN_PROJECT, db_fingerprint, discover_antigravity, discover_claude, discover_codex, discover_dsh,
+    read_antigravity, read_claude, read_codex, read_dsh, titles,
 )
 
 VERSION = 4
+READERS = {"codex": read_codex, "agy": read_antigravity, "claude": read_claude, "dsh": read_dsh}
 LEGACY_VERSIONS = (2, 3)
 MODEL_FAMILY = re.compile(r"^(?:(?:openai|anthropic|google|gemini|vertex_ai)/)?(?:gpt|o\d+|gemini|claude)-", re.I)
 MODEL_EFFORT = re.compile(
@@ -55,7 +56,7 @@ def combine_rows(rows, key_columns=5):
 
 
 def summarize_file(source, path):
-    reader = read_codex if source == "codex" else read_antigravity
+    reader = READERS[source]
     rows = []
     for event in reader(path):
         day = datetime.fromtimestamp(event.timestamp).date().isoformat()
@@ -101,10 +102,11 @@ class IncompleteRebuild(Exception):
 
 
 class UsageIndex:
-    def __init__(self, state_dir, codex_root, agy_root):
+    def __init__(self, state_dir, codex_root, agy_root, claude_root=None, dsh_root=None):
         self.path = Path(state_dir) / "usage-index.sqlite3"
         self.codex_root = codex_root
         self.agy_root = agy_root
+        self.optional_sources = {"claude": (claude_root, discover_claude), "dsh": (dsh_root, discover_dsh)}
         self.lock = threading.Lock()
         self.status = {"running": False, "done": 0, "total": 0}
         self.snapshot = None
@@ -207,6 +209,8 @@ class UsageIndex:
         sources = {
             "codex": inspect_source(self.codex_root, discover_codex),
             "agy": inspect_source(self.agy_root, discover_antigravity),
+            **{name: inspect_source(root, discover)
+               for name, (root, discover) in self.optional_sources.items() if root is not None},
         }
         with self.lock:
             self.status["total"] = sum(len(paths) for paths, _ in sources.values())

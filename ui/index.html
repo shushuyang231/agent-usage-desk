@@ -55,18 +55,23 @@
         <button data-source="all" class="active">全部</button>
         <button data-source="codex"><i class="dot codex"></i>Codex</button>
         <button data-source="agy"><i class="dot agy"></i>Antigravity</button>
+        <button data-source="claude" hidden><i class="dot claude"></i>Claude Code</button>
+        <button data-source="dsh" hidden><i class="dot dsh"></i>DeepSeek Harness</button>
       </div>
-      <label class="select-field range"><span>日期</span><select id="range">
+      <button class="quiet" id="source-settings" type="button" aria-haspopup="dialog">管理来源</button>
+      <button class="quiet" id="range-toggle" type="button" aria-expanded="false" aria-controls="range-options"><span>日期</span><strong id="range-label">最近 30 天</strong><span class="glyph" aria-hidden="true">&#xE70D;</span></button>
+      <select id="range" hidden aria-label="日期范围">
         <option value="today">今天</option><option value="yesterday">昨天</option><option value="week">本周</option>
         <option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option>
         <option value="90">最近 90 天</option><option value="all">全部历史</option>
         <option value="custom">自定义</option>
-      </select></label>
+      </select>
       <label class="select-field custom-date" hidden><span>起日</span><input type="date" id="from"></label>
       <label class="select-field custom-date" hidden><span>止日</span><input type="date" id="to"></label>
       <label class="select-field"><span>模型</span><select id="model-filter"><option value="">全部模型</option></select></label>
       <label class="select-field"><span>项目</span><select id="project-filter"><option value="">全部项目</option></select></label>
       <button id="session-filter" class="quiet" hidden></button>
+      <div class="range-options" id="range-options" role="group" aria-label="日期范围" hidden></div>
     </section>
     <section class="kpis" aria-label="关键指标">
       <article class="primary-kpi"><span>总 Token</span><strong id="total-tokens">—</strong><small id="tokens-info"></small></article>
@@ -83,7 +88,7 @@
           <canvas id="chart" tabindex="0" aria-label="每日用量图。左右方向键逐日查看"></canvas>
           <div class="chart-tooltip" id="chart-tip" hidden></div>
         </div>
-        <div class="legend"><span id="legend-codex"><i class="dot codex"></i>Codex</span><span id="legend-agy"><i class="dot agy"></i>Antigravity</span></div>
+        <div class="legend" id="source-legend"></div>
       </article>
       <article class="panel sources">
         <header class="panel-heading"><div><h2>来源分布</h2><p>按总 Token 计算</p></div></header>
@@ -114,6 +119,14 @@
     </section>
     <footer><span>费用按标准 API 单价估算</span><span id="pricing-checked"></span></footer>
   </main>
+  <dialog id="source-dialog" class="settings-dialog" aria-labelledby="source-dialog-title">
+    <form method="dialog" class="cost-header">
+      <div><h2 id="source-dialog-title">管理来源</h2><p>自动模式下，检测到本地会话文件后显示。隐藏的来源不计入总览。</p></div>
+      <button class="quiet" type="submit" aria-label="关闭来源设置"><span class="glyph" aria-hidden="true">&#xE711;</span></button>
+    </form>
+    <div class="source-settings-list" id="source-settings-list"></div>
+    <p id="source-save-status" role="status"></p>
+  </dialog>
   <dialog id="cost-dialog" aria-labelledby="cost-title" aria-describedby="cost-scope">
     <form method="dialog" class="cost-header">
       <div><h2 id="cost-title">费用明细</h2><p id="cost-scope"></p></div>

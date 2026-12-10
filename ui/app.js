@@ -7,7 +7,8 @@ const TAB = {
   projects: ["项目用量", "项目明细", "项目"],
   sessions: ["会话用量", "会话明细", "会话"],
 };
-const SOURCES = { codex: "Codex", agy: "Antigravity" };
+const SOURCES = { codex: "Codex", agy: "Antigravity", claude: "Claude Code", dsh: "DeepSeek Harness" };
+const OPTIONAL_SOURCES = ["claude", "dsh"];
 const root = document.documentElement;
 const chartColors = {};
 const CHART_TYPE = '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif';
@@ -36,6 +37,7 @@ const state = {
   snapshot: null, source: "all", tab: "overview", metric: "tokens", session: "",
   sort: "tokens", reverse: true, page: 0, summaries: [], chart: [], focus: -1,
   lastScan: "", today: "", running: false, closed: false, progress: {}, report: null,
+  sourcePreferences: {},
 };
 
 function element(tag, value = "", className = "") {
@@ -79,10 +81,37 @@ function setOptions(select, entries, label) {
   if (entries.some(([value]) => value === selected)) select.value = selected;
 }
 
+function visibleSources() {
+  return Object.keys(SOURCES).filter((id) => {
+    if (!OPTIONAL_SOURCES.includes(id)) return true;
+    const mode = state.sourcePreferences[id];
+    const source = state.snapshot?.sources[id];
+    return mode === "show" || (mode !== "hide" && Boolean(source?.files || source?.retained));
+  });
+}
+
+function sourceRows() {
+  const visible = visibleSources();
+  return (state.snapshot?.rows || []).filter((row) => visible.includes(row[source])
+    && (state.source === "all" || row[source] === state.source));
+}
+
 function syncFilters() {
+  const visible = visibleSources();
+  if (state.source !== "all" && !visible.includes(state.source)) {
+    state.source = "all";
+    state.session = "";
+  }
+  for (const button of document.querySelectorAll("[data-source]")) {
+    button.hidden = button.dataset.source !== "all" && !visible.includes(button.dataset.source);
+  }
   const isCustom = $("range").value === "custom";
   for (const label of document.querySelectorAll(".custom-date")) label.hidden = !isCustom;
-  const active = (state.snapshot?.rows || []).filter((row) => state.source === "all" || row[source] === state.source);
+  $("range-label").textContent = $("range").selectedOptions[0].text;
+  for (const button of $("range-options").children) {
+    button.setAttribute("aria-pressed", String(button.value === $("range").value));
+  }
+  const active = sourceRows();
   const projects = new Set(active.map((row) => row[project]));
   const models = new Set(active.map((row) => row[model]));
   setOptions($("project-filter"), [...projects].sort().map((path) => [path, projectName(path)]), "全部项目");
@@ -145,10 +174,8 @@ function render() {
   $("table-title").textContent = details;
   $("entity-head").textContent = noun;
   $("search").placeholder = "搜索" + noun;
-  const all = state.snapshot?.rows || [];
-  const dimensions = all.filter((row) =>
-    (state.source === "all" || row[source] === state.source)
-    && (!$("model-filter").value || row[model] === $("model-filter").value)
+  const dimensions = sourceRows().filter((row) =>
+    (!$("model-filter").value || row[model] === $("model-filter").value)
     && (!$("project-filter").value || row[project] === $("project-filter").value)
     && (!state.session || row[session] === state.session));
   state.today = formatDate(new Date());
@@ -176,7 +203,11 @@ function render() {
   renderSources(platforms, totals);
   renderSourceHealth();
   renderNotice(totals, start, end, missingModels);
-  for (const id of Object.keys(SOURCES)) $("legend-" + id).hidden = state.source !== "all" && state.source !== id;
+  $("source-legend").replaceChildren(...visibleSources().filter((id) => state.source === "all" || state.source === id).map((id) => {
+    const label = element("span");
+    label.append(element("i", "", "dot " + id), document.createTextNode(SOURCES[id]));
+    return label;
+  }));
   $("chart-caption").textContent = start <= end ? start + " 至 " + end + (state.metric === "cost" ? " · 仅累计有单价的用量" : "") : "";
   $("trend-heading").textContent = state.metric === "cost" ? "每日费用估算" : "每日用量";
   prepareChart(rows, start, end);
@@ -208,7 +239,8 @@ function setKPIs(totals, sessions, dates) {
 
 function renderSources(platforms, totals) {
   const parts = [];
-  for (const [id, name] of Object.entries(SOURCES)) {
+  for (const id of visibleSources()) {
+    const name = SOURCES[id];
     const heading = element("div", "", "source-amount");
     const label = element("span");
     label.append(element("i", "", "dot " + id), document.createTextNode(name));
@@ -231,7 +263,8 @@ function renderSources(platforms, totals) {
 function renderSourceHealth() {
   const health = [element("strong", "本机数据源")];
   const attempt = state.progress.error ? state.progress.sources : null;
-  for (const [id, name] of Object.entries(SOURCES)) {
+  for (const id of visibleSources()) {
+    const name = SOURCES[id];
     const scan = attempt?.[id] || state.snapshot?.sources[id];
     const label = element("span", name);
     const messages = [];
@@ -364,7 +397,7 @@ function prepareChart(rows, start, end) {
   const step = weekly ? 7 : 1;
   if (daySpan > 36500) return drawChart();
   for (let date = bucket(start); date <= end; date = shifted(date, step)) {
-    grouped.set(date, { date, codex: emptySummary(), agy: emptySummary() });
+    grouped.set(date, { date, ...Object.fromEntries(Object.keys(SOURCES).map((id) => [id, emptySummary()])) });
   }
   for (const row of rows) if (grouped.has(bucket(row[day]))) addRow(grouped.get(bucket(row[day]))[row[source]], row);
   state.chart = [...grouped.values()];
@@ -393,7 +426,8 @@ function drawChart() {
   ctx.clearRect(0, 0, width, height);
   const series = state.chart;
   const field = state.metric;
-  const sums = series.map((item) => item.codex[field] + item.agy[field]);
+  const seriesIds = Object.keys(SOURCES);
+  const sums = series.map((item) => seriesIds.reduce((sum, id) => sum + item[id][field], 0));
   const maximum = Math.max(0, ...sums);
   if (!maximum) {
     ctx.fillStyle = chartColors["chart-axis"];
@@ -460,7 +494,7 @@ function chartFocus(index) {
   const x = left + (index + .5) * (right - left) / state.chart.length;
   const tooltip = $("chart-tip");
   tooltip.hidden = false;
-  tooltip.textContent = point.date + "\n" + Object.entries(SOURCES).filter(([id]) => state.source === "all" || state.source === id).map(([id, name]) => name + "   "
+  tooltip.textContent = point.date + "\n" + visibleSources().filter((id) => state.source === "all" || state.source === id).map((id) => SOURCES[id] + "   "
     + (state.metric === "tokens" ? formatInteger(point[id].tokens) : costLabel(point[id]))).join("\n");
   tooltip.style.left = Math.max(0, Math.min(width - tooltip.offsetWidth, x + 12)) + "px";
 }
@@ -631,7 +665,7 @@ function applyAppearance(theme) {
   themePicker.setAttribute("aria-label", "界面主题，当前：" + name);
   for (const [id, button] of themeChoices) button.setAttribute("aria-pressed", String(id === theme));
   const style = getComputedStyle(root);
-  for (const name of ["codex", "agy", "chart-axis", "chart-focus", "chart-grid", "chart-baseline"]) {
+  for (const name of [...Object.keys(SOURCES), "chart-axis", "chart-focus", "chart-grid", "chart-baseline"]) {
     chartColors[name] = style.getPropertyValue("--" + name).trim();
   }
   window.chrome?.webview?.postMessage("theme:" + theme);
@@ -671,8 +705,10 @@ function status(progress) {
 }
 
 async function loadData() {
+  await sourceSave;
   const data = await request("data");
   state.snapshot = data.snapshot;
+  state.sourcePreferences = data.sourcePreferences || {};
   state.lastScan = data.scannedAt || "";
   status(data.progress);
   if (!$("from").value) $("from").value = shifted(data.snapshot?.today || formatDate(new Date()), -29);
@@ -696,6 +732,61 @@ async function poll() {
   if (!state.closed) setTimeout(poll, state.running ? 700 : 2200);
 }
 
+const rangeMenu = $("range-options");
+function showRangeMenu(open, returnFocus = false) {
+  rangeMenu.hidden = !open;
+  $("range-toggle").setAttribute("aria-expanded", String(open));
+  if (open) rangeMenu.querySelector('[aria-pressed="true"]')?.focus();
+  else if (returnFocus) $("range-toggle").focus();
+}
+for (const option of $("range").options) {
+  const button = element("button", option.text, "quiet");
+  button.type = "button";
+  button.value = option.value;
+  button.addEventListener("click", () => {
+    $("range").value = option.value;
+    $("range").dispatchEvent(new Event("change"));
+    showRangeMenu(false, true);
+  });
+  rangeMenu.append(button);
+}
+$("range-toggle").addEventListener("click", () => showRangeMenu(rangeMenu.hidden));
+rangeMenu.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") showRangeMenu(false, true);
+});
+
+let sourceSave = Promise.resolve();
+const sourceDialog = $("source-dialog");
+const sourceControls = {};
+for (const id of OPTIONAL_SOURCES) {
+  const label = element("label", "", "select-field");
+  const select = element("select");
+  for (const [value, name] of [["auto", "自动"], ["show", "显示"], ["hide", "隐藏"]]) {
+    select.append(new Option(name, value));
+  }
+  label.append(element("span", SOURCES[id]), select);
+  $("source-settings-list").append(label);
+  sourceControls[id] = select;
+  select.addEventListener("change", () => {
+    const mode = select.value;
+    sourceSave = sourceSave.then(async () => {
+      await request("source/" + id + "/" + mode, "POST");
+      state.sourcePreferences[id] = mode;
+      $("source-save-status").textContent = "已保存";
+      state.page = 0;
+      render();
+    }).catch(() => {
+      select.value = state.sourcePreferences[id] || "auto";
+      $("source-save-status").textContent = "设置保存失败，请重试。";
+    });
+  });
+}
+$("source-settings").addEventListener("click", () => {
+  for (const [id, select] of Object.entries(sourceControls)) select.value = state.sourcePreferences[id] || "auto";
+  $("source-save-status").textContent = "";
+  sourceDialog.showModal();
+});
+
 for (const button of document.querySelectorAll("[data-source], [data-tab], [data-metric]")) {
   button.addEventListener("click", () => {
     const type = Object.keys(button.dataset)[0];
@@ -715,6 +806,7 @@ $("clear").addEventListener("click", () => {
   state.source = "all"; state.session = ""; state.page = 0;
   for (const id of ["model-filter", "project-filter", "search"]) $(id).value = "";
   $("range").value = "30";
+  showRangeMenu(false);
   render();
 });
 for (const button of document.querySelectorAll("button[data-sort]")) {
@@ -736,7 +828,7 @@ $("refresh").addEventListener("click", async () => {
 });
 $("quit").addEventListener("click", async () => {
   try {
-    await themeSave;
+    await Promise.all([themeSave, sourceSave]);
     await request("quit", "POST");
     state.closed = true;
     $("as-of").textContent = "应用已退出。可关闭此页面，或双击程序重新打开。";

@@ -76,7 +76,8 @@ try {
   await writeFile(path.join(sessions, "rollout-usage-fixture.jsonl"), records.map((row) => JSON.stringify(row)).join("\n"));
 
   const port = await testPort();
-  app = spawn(path.resolve(program), ["--state", state, "--codex-root", codex, "--gemini-root", path.join(state, "agy")], {
+  app = spawn(path.resolve(program), ["--state", state, "--codex-root", codex, "--gemini-root", path.join(state, "agy"),
+    "--claude-root", path.join(state, "claude"), "--dsh-root", path.join(state, "dsh")], {
     windowsHide: true, stdio: "ignore", env: {
       ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-background-networking`,
     },
@@ -133,6 +134,31 @@ try {
   const closeCost = () => click("#cost-dialog button[type=submit]");
 
   await waitFor(() => run("Boolean(window.chrome?.webview && !document.querySelector('#total-cost').disabled)"), "Dashboard did not render usage");
+  await command("Emulation.setDeviceMetricsOverride", {width: 560, height: 630, deviceScaleFactor: 1, mobile: false});
+  await click("#range-toggle");
+  assert.equal(await run(`(() => {
+    const menu = document.querySelector('#range-options').getBoundingClientRect();
+    const kpis = document.querySelector('.kpis').getBoundingClientRect();
+    return menu.width > 0 && menu.right <= innerWidth && menu.bottom <= kpis.top;
+  })()`), true);
+  await click('#range-options [value="today"]');
+  assert.equal(await content('#range-label'), '今天');
+  assert.equal(await run("document.querySelector('#range-options').hidden"), true);
+  await command("Emulation.clearDeviceMetricsOverride");
+  assert.equal(await run("document.querySelector('[data-source=claude]').hidden"), true);
+  assert.equal(await run("document.querySelector('[data-source=dsh]').hidden"), true);
+  await click("#source-settings");
+  const pickSource = (mode) => run(`(() => {
+    const mode = document.querySelector('#source-settings-list select');
+    mode.value = ${JSON.stringify(mode)};
+    mode.dispatchEvent(new Event('change'));
+  })()`);
+  await pickSource("show");
+  await waitFor(() => run("!document.querySelector('[data-source=claude]').hidden"), "Claude Code source did not appear");
+  assert.equal((await request(new URL("api/data", url))).sourcePreferences.claude, "show");
+  await pickSource("hide");
+  await waitFor(() => run("document.querySelector('[data-source=claude]').hidden"), "Claude Code source did not hide");
+  await click("#source-dialog button[type=submit]");
   await select("range", "today");
   await click("#total-cost");
   assert.equal(await content("#cost-amount"), "$1.1635");

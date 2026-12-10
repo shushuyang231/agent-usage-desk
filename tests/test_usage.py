@@ -10,11 +10,49 @@ import zstandard
 
 from engine import VERSION, IncompleteRebuild, UsageIndex
 from pricing import price_for
-from readers import discover_codex, read_antigravity, read_codex
+from readers import discover_codex, discover_dsh, read_antigravity, read_claude, read_codex, read_dsh
 
 
 DAY = "2026-11-21"
 STAMP = DAY + "T12:00:00"
+
+
+class OptionalReaderTest(unittest.TestCase):
+    def test_claude_replaces_stream_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.jsonl"
+            def record(output):
+                return {"type": "assistant", "timestamp": STAMP, "sessionId": "fixture",
+                        "message": {"id": "msg", "model": "claude-sonnet-4-6", "usage": {
+                            "input_tokens": 9, "cache_read_input_tokens": 24, "cache_creation_input_tokens": 4,
+                            "output_tokens": output}}}
+            path.write_text("\n".join(map(json.dumps, (record(1), record(6)))), encoding="utf-8")
+            event, = read_claude(path)
+            self.assertEqual((event.fresh, event.read, event.write, event.output), (9, 24, 4, 6))
+
+    def test_dsh_selects_current_generation_and_keeps_retries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session = root / "sessions" / "project" / "example"
+            session.mkdir(parents=True)
+            (session / "session.v3.jsonl").write_text("{}\n", encoding="utf-8")
+            path = session / "session.v4.jsonl.zstd"
+            def record(kind, data):
+                return {"type": kind, "time": 1795248000000, "data": {"turn": 1, "step": 1, **data}}
+            def sample(output):
+                return {"inputTokens": 5, "cacheReadTokens": 10, "outputTokens": output}
+            data = [
+                record("assistant/attempt", {"stream": [{"type": "chunk", "chunk": {"type": "usage", "usage": sample(2)}}]}),
+                record("llm/retry-started", {}),
+                record("assistant/chunk", {"chunk": {"type": "usage", "usage": sample(1)}}),
+                record("assistant/message", {"usage": sample(6), "message": {"source": {"model": "deepseek-flash"}}}),
+            ]
+            compressor = zstandard.ZstdCompressor()
+            path.write_bytes(b"".join(compressor.compress((json.dumps(row) + "\n").encode()) for row in data))
+            self.assertEqual(discover_dsh(root), [path])
+            events = list(read_dsh(path))
+            self.assertEqual([event.output for event in events], [2, 6])
+            self.assertEqual(events[-1].model, "deepseek-flash")
 
 
 def token_count(model, input_tokens, cached, output, written=0):

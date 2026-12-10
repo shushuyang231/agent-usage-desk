@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import os
 import re
 import secrets
@@ -104,7 +105,16 @@ def handler_for(index, prefix, preference):
     themes = ("classic", *(name for name, image in THEME_ART.items() if (UI / image).is_file()))
     previews = tuple(theme for theme in themes if (UI / THEME_PREVIEWS[theme]).is_file())
     theme_route = prefix + "api/theme/"
+    source_route = prefix + "api/source/"
+    source_preference = preference.with_name("sources.json")
     preference_lock = threading.Lock()
+
+    def load_sources():
+        try:
+            saved = json.loads(source_preference.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return saved if isinstance(saved, dict) else {}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -125,6 +135,7 @@ def handler_for(index, prefix, preference):
                 result = {"progress": status, "scannedAt": (snapshot or {}).get("scannedAt")}
                 if target == "api/data":
                     result["snapshot"] = snapshot
+                    result["sourcePreferences"] = load_sources()
                 self.reply(json_data(result).encode(), "application/json; charset=utf-8")
             elif target in ASSETS:
                 file = UI / target
@@ -172,6 +183,21 @@ def handler_for(index, prefix, preference):
                 except OSError:
                     self.send_error(500)
                     return
+            elif self.path.startswith(source_route):
+                parts = self.path[len(source_route):].split("/")
+                if len(parts) != 2 or parts[0] not in ("claude", "dsh") or parts[1] not in ("auto", "show", "hide"):
+                    self.send_error(404)
+                    return
+                try:
+                    with preference_lock:
+                        saved = load_sources()
+                        saved[parts[0]] = parts[1]
+                        pending = source_preference.with_suffix(".tmp")
+                        pending.write_text(json_data(saved), encoding="utf-8")
+                        pending.replace(source_preference)
+                except OSError:
+                    self.send_error(500)
+                    return
             else:
                 self.send_error(404)
                 return
@@ -210,6 +236,8 @@ def main():
     parser.add_argument("--state", type=Path)
     parser.add_argument("--codex-root", type=Path)
     parser.add_argument("--gemini-root", type=Path)
+    parser.add_argument("--claude-root", type=Path)
+    parser.add_argument("--dsh-root", type=Path)
     args = parser.parse_args()
     home = Path.home()
     state = args.state or Path(os.getenv("LOCALAPPDATA", home)) / "AgentUsageDesk"
@@ -217,6 +245,8 @@ def main():
     active_file = state / "active-url.txt"
     codex = args.codex_root or Path(os.getenv("CODEX_HOME") or home / ".codex")
     gemini = args.gemini_root or Path(os.getenv("GEMINI_CLI_HOME") or home / ".gemini")
+    claude = args.claude_root or Path(os.getenv("CLAUDE_CONFIG_DIR") or home / ".claude")
+    dsh = args.dsh_root or Path(os.getenv("DSH_HOME") or home / ".dsh")
     with one_instance(state) as owner:
         if not owner:
             if not args.no_browser and not focus_dashboard() and active_file.exists():
@@ -224,7 +254,7 @@ def main():
                 if re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}/[A-Za-z0-9_-]+/", url):
                     open_dashboard(url, state)
             return
-        index = UsageIndex(state, codex.resolve(), gemini.resolve())
+        index = UsageIndex(state, codex.resolve(), gemini.resolve(), claude.expanduser().resolve(), dsh.expanduser().resolve())
         prefix = "/" + secrets.token_urlsafe(24) + "/"
         preference = state / "appearance.txt"
         with ThreadingHTTPServer(("127.0.0.1", 0), handler_for(index, prefix, preference)) as server:

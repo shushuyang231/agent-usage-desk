@@ -1,8 +1,8 @@
 # Agent Usage Desk
 
-**一扇 Windows 窗口，查看 Codex 和 Google Antigravity 在这台电脑上留下的用量。**
+**在一扇 Windows 窗口里查看 Codex、Google Antigravity、Claude Code 和 DeepSeek Harness 的本机用量。**
 
-Agent Usage Desk 从两款应用的本地记录统计 token，按模型、项目和会话查看趋势，并按标准 API 单价估算同等用量的美元成本。适合回答「今天用了多少」「哪个项目占得最多」和「如果按 API 单价计，大概值多少钱」。
+Agent Usage Desk 从兼容的本地会话记录统计 token，按模型、项目和会话查看趋势，并按标准 API 单价估算同等用量的美元成本。适合回答「今天用了多少」「哪个项目占得最多」和「如果按 API 单价计，大概值多少钱」。
 
 ![花月主题的用量总览（演示数据）](docs/dashboard.png)
 
@@ -10,9 +10,26 @@ Agent Usage Desk 从两款应用的本地记录统计 token，按模型、项目
 
 1. 在 [最新发行页](https://github.com/shushuyang231/agent-usage-desk/releases/latest) 下载 Windows x64 便携版。
 2. 双击启动。程序会在独立窗口打开，并自动扫描本机已有的用量记录。首次扫描的耗时取决于记录数量。
-3. 选择 **Codex**、**Antigravity** 或 **全部**，再用日期、模型和项目缩小范围。
+3. 选择一个来源或 **全部**，再用日期、模型和项目缩小范围。点击 **管理来源** 可以设置 Claude Code 和 DeepSeek Harness 的显示方式。
 
 需要 Windows 10 / 11 x64、.NET Framework 4.8 或更新的 4.x 版本，以及 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。这个版本采用便携单文件分发，当前没有数字签名。日常打开和刷新无需登录或提供 API Key。升级时先关闭旧版窗口，再打开新版。索引重建期间仍可查看上次已保存的报表。
+
+## v0.6.0 更新
+
+- **记账折页图标。** Windows 便携版、应用窗口和经典主题使用新的品牌图标。
+- **日期菜单适配小窗口。** 日期选项在筛选栏内展开，给下方内容留出空间。
+- **新增两个可选来源。** 可读取 Claude Code 和 DeepSeek Harness 的本机用量日志。
+
+## 数据来源与日期
+
+在筛选栏点「管理来源」可把 Claude Code 或 DeepSeek Harness 设为自动、显示或隐藏。自动模式在扫描到会话文件后启用入口，隐藏的来源也从「全部」和导出中排除。日期选项在筛选栏下方展开，小窗口里仍可滚动查看。
+
+| 来源 | 本机记录 |
+| --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` 或 `%USERPROFILE%\.claude` 下的 `projects/**/*.jsonl` |
+| DeepSeek Harness | `DSH_HOME` 或 `%USERPROFILE%\.dsh` 下 `sessions/` 中的 JSONL 与 Zstandard 会话日志，优先读取同一会话的最新代次 |
+
+这两路读取已有用量字段。DeepSeek Harness 当前覆盖 JSONL 存储，SQLite 存储与账户账单暂不在读取范围内。没有匹配费率的模型仍会计入 Token 总量。[Claude Code 会话记录](https://code.claude.com/docs/en/how-claude-code-works) · [DeepSeek Harness 会话存储](https://github.com/deepseek-ai/deepseek-harness/tree/da0d984/packages/session/session-persistence-jsonl)
 
 ## v0.5.0 更新
 
@@ -94,7 +111,7 @@ $env:Path = "$(Resolve-Path '.venv\Scripts');$env:Path"
 
 | 文件 | 职责 |
 | --- | --- |
-| `readers.py` | 读取 Codex 和 Antigravity 的本机计量记录 |
+| `readers.py` | 读取四个来源的本机计量记录 |
 | `engine.py` | 增量索引、按本地日期聚合和快照 |
 | `pricing.py` | 标准文本 API 价格、模型归一和缺价计数 |
 | `app.py`、`DeskWindow.cs` | 本地服务、独立窗口和启动退出 |

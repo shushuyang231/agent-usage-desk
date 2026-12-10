@@ -109,11 +109,136 @@ def discover_antigravity(root: Path):
 @contextmanager
 def codex_stream(path):
     with path.open("rb") as raw:
-        if path.suffix == ".zst":
+        if path.suffix in (".zst", ".zstd"):
             with zstandard.ZstdDecompressor().stream_reader(raw, read_across_frames=True) as stream:
                 yield io.BufferedReader(stream, buffer_size=512 * 1024)
         else:
             yield raw
+
+
+def session_logs(directory):
+    for folder, _, names in os.walk(directory, onerror=discovery_error):
+        for name in names:
+            if name.endswith((".jsonl", ".jsonl.zstd")):
+                yield Path(folder) / name
+
+
+def discover_claude(root):
+    directory = root / "projects"
+    return [path for path in session_logs(directory) if path.suffix == ".jsonl"] if directory.is_dir() else []
+
+
+DSH_LOG = re.compile(r"session(?:\.v(\d+))?\.jsonl(?:\.zstd)?$")
+
+
+def discover_dsh(root):
+    directory = root / "sessions"
+    if not directory.is_dir():
+        return []
+    sessions = {}
+    for path in session_logs(directory):
+        match = DSH_LOG.fullmatch(path.name)
+        if not match:
+            continue
+        stat = path.stat()
+        if not stat.st_size:
+            continue
+        rank = (int(match[1] or 0), stat.st_mtime_ns)
+        old = sessions.get(path.parent)
+        if not old or rank > old[0]:
+            sessions[path.parent] = rank, path
+    return [path for _, path in sessions.values()]
+
+
+def log_objects(path):
+    with codex_stream(path) as stream:
+        for line in stream:
+            try:
+                entry = json.loads(line)
+            except (ValueError, UnicodeError):
+                continue
+            if isinstance(entry, dict):
+                yield entry
+
+
+def object_or_empty(value):
+    return value if isinstance(value, dict) else {}
+
+
+def usage_counts(value, *keys):
+    return tuple(max(0, value[key]) if type(value.get(key)) is int else 0 for key in keys)
+
+
+def read_claude(path):
+    events = {}
+    for record in log_objects(path):
+        if record.get("type") != "assistant":
+            continue
+        message = object_or_empty(record.get("message"))
+        usage = object_or_empty(message.get("usage"))
+        stamp = timestamp(record.get("timestamp"))
+        if stamp is None or not usage:
+            continue
+        session = record.get("sessionId")
+        if UUID.fullmatch(path.stem) and isinstance(session, str) and UUID.fullmatch(session) and session != path.stem:
+            continue  # An inherited record still belongs to its original session.
+        session = session if isinstance(session, str) and session else path.stem
+        amounts = usage_counts(usage, "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
+        if not any(amounts):
+            continue
+        event = Usage(stamp, clean_model(message.get("model")) or UNKNOWN_MODEL, local_project(record.get("cwd")),
+                      session[:100], *amounts, 0)
+        identity = message.get("id") or record.get("requestId")
+        if isinstance(identity, str) and identity:
+            events[identity] = event
+        else:
+            yield event
+    yield from events.values()
+
+
+def read_dsh(path):
+    project, session = "", path.parent.name
+    pending = {}
+    for record in log_objects(path):
+        kind = record.get("type")
+        data = object_or_empty(record.get("data"))
+        if kind == "session":
+            project = local_project(record.get("cwd"))
+            continue
+        if kind not in ("assistant/message", "assistant/attempt", "assistant/chunk", "llm/retry-started"):
+            continue
+        turn, step = data.get("turn"), data.get("step")
+        key = (turn, step) if type(turn) is int and type(step) is int else None
+        if kind == "llm/retry-started":
+            if key in pending:
+                yield pending.pop(key)
+            continue
+        usage = object_or_empty(data.get("usage"))
+        if not usage:
+            stream = data.get("stream")
+            chunks = stream if isinstance(stream, list) else [data.get("chunk")]
+            for chunk in reversed(chunks):
+                chunk = object_or_empty(chunk)
+                sample = object_or_empty(chunk.get("chunk")) if chunk.get("type") == "chunk" else chunk
+                if sample.get("type") == "usage":
+                    usage = object_or_empty(sample.get("usage"))
+                    break
+        value = record.get("time")
+        stamp = value / 1000 if type(value) in (int, float) and 1e12 <= value < 1e14 else timestamp(value)
+        if not usage:
+            continue
+        amounts = usage_counts(usage, "inputTokens", "cacheReadTokens", "cacheWriteTokens", "outputTokens", "reasoningTokens")
+        if not any(amounts):
+            continue
+        message = object_or_empty(data.get("message"))
+        route = object_or_empty(message.get("source"))
+        model = clean_model(route.get("model")) or clean_model(data.get("model")) or UNKNOWN_MODEL
+        event = Usage(stamp or path.stat().st_mtime, model, project, session[:100], *amounts, not bool(stamp))
+        if key is not None:
+            pending[key] = event
+        elif kind == "assistant/message":
+            yield event
+    yield from pending.values()
 
 
 def codex_counts(data):
