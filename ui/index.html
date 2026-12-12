@@ -34,8 +34,8 @@
       <details class="scope">
         <summary>统计口径</summary>
         <p>仅统计这台电脑上可读的会话。日期按 Windows 本地时区。输出含已记录的推理 token。</p>
-        <p>费用按标准 API 文本单价折算。无单价部分标为缺价。用量日志缺少精确时间时使用会话时间或文件时间。</p>
-        <p>应用仅读取本地日志和计量数据库。网页、价格表和图表均在本机运行。</p>
+        <p>费用按标准 API 文本单价或自定义单价折算。无单价部分标为缺价。用量日志缺少精确时间时使用会话时间或文件时间。</p>
+        <p>用量只在本机处理。默认每天从 GitHub 检查一次价格表，可在「管理单价」中关闭。</p>
       </details>
       <button id="quit" class="quiet sidebar-quit"><span class="glyph" aria-hidden="true">&#xF3B1;</span>退出应用</button>
     </div>
@@ -59,6 +59,7 @@
         <button data-source="dsh" hidden><i class="dot dsh"></i>DeepSeek Harness</button>
       </div>
       <button class="quiet" id="source-settings" type="button" aria-haspopup="dialog">管理来源</button>
+      <button class="quiet" id="price-settings" type="button" aria-haspopup="dialog">管理单价</button>
       <button class="quiet" id="range-toggle" type="button" aria-expanded="false" aria-controls="range-options"><span>日期</span><strong id="range-label">最近 30 天</strong><span class="glyph" aria-hidden="true">&#xE70D;</span></button>
       <select id="range" hidden aria-label="日期范围">
         <option value="today">今天</option><option value="yesterday">昨天</option><option value="week">本周</option>
@@ -117,8 +118,37 @@
       </table></div>
       <div class="table-foot"><span id="table-count"></span><div><button id="prev" class="quiet">上一页</button><span id="page-number"></span><button id="next" class="quiet">下一页</button></div></div>
     </section>
-    <footer><span>费用按标准 API 单价估算</span><span id="pricing-checked"></span></footer>
+    <footer><span>费用按标准 API 或自定义单价估算</span><span id="pricing-checked"></span></footer>
   </main>
+  <dialog id="price-dialog" class="settings-dialog" aria-labelledby="price-title">
+    <form method="dialog" class="cost-header">
+      <div><h2 id="price-title">管理单价</h2><p id="price-version">正在读取价格表…</p></div>
+      <button class="quiet" type="submit" aria-label="关闭单价设置"><span class="glyph" aria-hidden="true">&#xE711;</span></button>
+    </form>
+    <div class="price-sync">
+      <label><input id="price-auto" type="checkbox"> 每天自动检查</label>
+      <button class="quiet" type="button" id="price-check">立即检查更新</button>
+    </div>
+    <p id="price-last"></p>
+    <p>仅从 GitHub 下载公开价格表，不发送模型名或用量。离线时沿用本地价格。</p>
+    <form id="price-editor">
+      <h3>自定义单价 <small>美元 / 百万 Token</small></h3>
+      <label class="select-field"><span>模型</span><select id="price-model"></select></label>
+      <div class="price-grid">
+        <label>非缓存输入<input type="number" id="price-input" min="0" max="1000000" step="any"></label>
+        <label>缓存读取<input type="number" id="price-read" min="0" max="1000000" step="any"></label>
+        <label>缓存写入<input type="number" id="price-write" min="0" max="1000000" step="any"></label>
+        <label>输出<input type="number" id="price-output" min="0" max="1000000" step="any"></label>
+      </div>
+      <p id="price-tier"></p>
+      <p>留空跟随价格表，填 0 表示免费。填写的单价优先用于该模型的所有日期和上下文档位，仅保存在本机。</p>
+      <div class="price-actions">
+        <button id="price-reset" class="quiet" type="button">恢复默认</button>
+        <button id="price-save" class="solid" type="submit">保存并重算</button>
+      </div>
+    </form>
+    <p id="price-message" role="status"></p>
+  </dialog>
   <dialog id="source-dialog" class="settings-dialog" aria-labelledby="source-dialog-title">
     <form method="dialog" class="cost-header">
       <div><h2 id="source-dialog-title">管理来源</h2><p>自动模式下，检测到本地会话文件后显示。隐藏的来源不计入总览。</p></div>

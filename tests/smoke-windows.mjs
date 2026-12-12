@@ -76,7 +76,7 @@ try {
   await writeFile(path.join(sessions, "rollout-usage-fixture.jsonl"), records.map((row) => JSON.stringify(row)).join("\n"));
 
   const port = await testPort();
-  app = spawn(path.resolve(program), ["--state", state, "--codex-root", codex, "--gemini-root", path.join(state, "agy"),
+  app = spawn(path.resolve(program), ["--offline", "--state", state, "--codex-root", codex, "--gemini-root", path.join(state, "agy"),
     "--claude-root", path.join(state, "claude"), "--dsh-root", path.join(state, "dsh")], {
     windowsHide: true, stdio: "ignore", env: {
       ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-background-networking`,
@@ -196,12 +196,39 @@ try {
     await click("[data-theme-choice=flowers]");
     assert.equal(await run("document.documentElement.dataset.theme"), "flowers");
   }
+  await click("#price-settings");
+  await waitFor(() => run("document.querySelector('#price-model').options.length > 1"), "Price catalog missing");
+  assert.equal(await run("document.querySelector('#price-auto').disabled"), true);
+  await select("price-model", "gpt-6.3-astra");
+  assert.equal(await run("document.querySelector('#price-output').placeholder"), "默认 40");
+  assert.match(await content("#price-tier"), /272,000/);
+  await select("price-model", "codex-auto-review");
+  await run("document.querySelector('#price-input').value='1000'");
+  await run("document.querySelector('#price-output').value='0'");
+  await click("#price-save");
+  await waitFor(() => run("!document.querySelector('#price-reset').disabled"), "Custom price not persisted");
+  assert.equal((await request(new URL("api/prices", url))).custom["codex-auto-review"][0], 1000);
+  await click("#price-dialog .cost-header button");
+  await click("#total-cost");
+  assert.equal(await content("#cost-amount"), "$1.1852");
+  assert.match(await content("#cost-rates"), /自定义/);
+  await closeCost();
+  await click("#price-settings");
+  await waitFor(() => run("!document.querySelector('#price-reset').disabled"), "Custom price did not reload");
+  await click("#price-reset");
+  await waitFor(() => run("!document.querySelector('#price-save').disabled && document.querySelector('#price-reset').disabled"), "Price did not reset");
+  await click("#price-dialog .cost-header button");
+  await click("#total-cost");
+  assert.equal(await content("#cost-amount"), "$1.1662");
+  await closeCost();
   if (screenshot) {
     await click("[data-tab=overview]");
-    await click("#total-cost");
+    await click("#price-settings");
+    await waitFor(() => run("!document.querySelector('#price-save').disabled"), "Price editor did not load");
+    await select("price-model", "gpt-6.3-astra");
     const {data} = await command("Page.captureScreenshot", {format: "png"});
     await writeFile(screenshot, Buffer.from(data, "base64"));
-    await closeCost();
+    await click("#price-dialog .cost-header button");
   }
 
   await run("setTimeout(() => document.querySelector('#quit').click(), 100)");

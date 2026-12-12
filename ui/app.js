@@ -227,7 +227,7 @@ function setKPIs(totals, sessions, dates) {
   costButton.disabled = !totals.tokens;
   costButton.setAttribute("aria-label", "查看当前范围的费用明细 " + costButton.textContent);
   const checked = state.snapshot?.pricing?.checkedAt;
-  $("pricing-checked").textContent = checked ? "· 价格表核对于 " + checked : "";
+  $("pricing-checked").textContent = checked ? "· 价格表更新于 " + checked : "";
   $("coverage").textContent = totals.tokens
     ? "价格覆盖 " + percent((totals.tokens - totals.unpriced) / totals.tokens) : "";
   const input = totals.fresh + totals.cache + totals.write;
@@ -533,6 +533,7 @@ function rateGroup(group, sources) {
   text.append(element("strong", name));
   const subtitle = [SOURCES[group.source]];
   if (plan.model && plan.recordedModel !== name) subtitle.push("记录模型 " + plan.recordedModel);
+  if (plan.custom) subtitle.push("含自定义单价");
   if (plan.threshold) subtitle.push(plan.longContext ? "长上下文" : "标准上下文");
   text.append(element("small", subtitle.join(" · ")));
   const value = element("span", "", "rate-value");
@@ -551,7 +552,7 @@ function rateGroup(group, sources) {
   for (const [i, label] of ["非缓存输入", "缓存读取", "缓存写入", "输出（含推理）"].entries()) {
     const rate = plan.rates[i];
     const row = body.insertRow();
-    row.append(element("td", label), element("td", formatInteger(amounts[i]), "num"),
+    row.append(element("td", label + (plan.custom?.[i] != null ? " · 自定义" : "")), element("td", formatInteger(amounts[i]), "num"),
       element("td", rate === null ? "—" : detailedUSD.format(rate), "num"),
       element("td", rate === null ? (amounts[i] ? "缺价" : "—") : detailedUSD.format(amounts[i] * rate / 1e6),
         "num" + (rate === null && amounts[i] ? " partial" : "")));
@@ -560,8 +561,8 @@ function rateGroup(group, sources) {
   if (plan.effectiveFrom) meta.append(element("span", plan.effectiveFrom + " 起适用"));
   else if (plan.effectiveBefore) meta.append(element("span", plan.effectiveBefore + " 前适用"));
   if (plan.threshold) meta.append(element("span", "单次输入 " + (plan.longContext ? "> " : "≤ ") + formatInteger(plan.threshold)));
-  if (!plan.model) meta.append(element("span", "内置价格表未匹配到计价模型"));
-  else {
+  if (!plan.model) meta.append(element("span", "价格表未匹配到计价模型"));
+  else if (/^(gpt|claude|gemini)-/.test(name)) {
     const provider = name.startsWith("gemini-") ? "google" : name.startsWith("claude-") ? "anthropic" : "openai";
     const link = element("a", "官方定价 ↗");
     link.href = sources[provider];
@@ -588,7 +589,7 @@ function openCost(opener, item) {
   $("cost-priced").textContent = formatInteger(scope.tokens - scope.unpriced);
   $("cost-unpriced").textContent = formatInteger(scope.unpriced);
   $("cost-note").textContent = pricing
-    ? "小计 = Token × 单价 ÷ 1,000,000。标准文本 API 等价估算，价格表核对于 " + pricing.checkedAt + "。"
+    ? "小计 = Token × 单价 ÷ 1,000,000。自定义单价优先，价格表更新于 " + pricing.checkedAt + "。"
     : "当前显示上次保存的报表。索引重建完成后，即可查看模型、单价和计费项。";
   const groups = pricing ? costGroups(selected, pricing.plans).map((group) => rateGroup(group, pricing.sources)) : [];
   if (groups.length) groups[0].open = true;
@@ -606,7 +607,7 @@ costDialog.addEventListener("close", () => {
 function exportCSV() {
   const label = TAB[state.tab][2];
   const columns = [label, "来源", "总 Token", "非缓存输入", "缓存读取", "缓存写入", "输出（含推理）", "推理",
-    "API 等价估算 USD（已定价部分）", "缺价 Token", "计量事件数", "最近活动"];
+    "估算 USD（含自定义单价，仅已定价部分）", "缺价 Token", "计量事件数", "最近活动"];
   const quote = (value) => {
     const raw = String(value);
     const safe = typeof value === "string" && /^[=+\-@\t\r\n]/.test(raw) ? "'" + raw : raw;
@@ -628,8 +629,13 @@ function exportCSV() {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
-async function request(path, method = "GET") {
-  const response = await fetch("./api/" + path, { method, cache: "no-store" });
+async function request(path, method = "GET", data) {
+  const options = { method, cache: "no-store" };
+  if (data !== undefined) {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(data);
+  }
+  const response = await fetch("./api/" + path, options);
   if (!response.ok) throw new Error("HTTP " + response.status);
   return response.json();
 }
@@ -707,6 +713,8 @@ function status(progress) {
 async function loadData() {
   await sourceSave;
   const data = await request("data");
+  if ((data.progress.generation ?? 0) < (state.generation ?? 0)) return;
+  state.generation = data.progress.generation;
   state.snapshot = data.snapshot;
   state.sourcePreferences = data.sourcePreferences || {};
   state.lastScan = data.scannedAt || "";
@@ -720,7 +728,7 @@ async function poll() {
   if (state.closed) return;
   try {
     const reply = await request("status");
-    if ((reply.scannedAt || "") !== state.lastScan || (state.running && !reply.progress.running))
+    if (reply.progress.generation !== state.generation || (reply.scannedAt || "") !== state.lastScan || (state.running && !reply.progress.running))
       await loadData();
     else {
       status(reply.progress);
@@ -731,6 +739,117 @@ async function poll() {
   }
   if (!state.closed) setTimeout(poll, state.running ? 700 : 2200);
 }
+
+const priceDialog = $("price-dialog");
+const priceModel = $("price-model");
+const priceFields = ["input", "read", "write", "output"].map((key) => $("price-" + key));
+let priceInfo, pricingBusy = false;
+
+function showPriceFields() {
+  const key = priceModel.value;
+  const overrides = Object.hasOwn(priceInfo.custom, key) ? priceInfo.custom[key] : null;
+  const rule = Object.hasOwn(priceInfo.models, key) ? priceInfo.models[key] : null;
+  const rates = rule?.change && formatDate(new Date()) >= rule.change ? rule.after : rule?.rates;
+  priceFields.forEach((field, i) => {
+    field.value = overrides?.[i] ?? "";
+    field.placeholder = rates?.[i] == null ? "暂无单价" : "默认 " + rates[i];
+  });
+  $("price-tier").textContent = rule?.threshold
+    ? "单次输入超过 " + formatInteger(rule.threshold) + " 时，默认单价依次为 " + rule.long.map(x => x ?? "—").join(" / ") + "。"
+    : "";
+  $("price-reset").disabled = !overrides;
+}
+
+function showPrices(info, selected) {
+  priceInfo = info;
+  $("price-version").textContent = (info.cached ? "本地缓存" : "内置价格表") + " · " + info.updated + " · " +
+    Object.keys(info.models).length + " 个模型";
+  $("price-auto").checked = info.auto && !info.offline;
+  $("price-last").textContent = info.offline ? "当前为离线模式" : info.last
+    ? "上次检查 " + localDateTime.format(new Date(info.last * 1000)) + (info.failed ? " · 检查失败，已沿用本地价格" : " · 成功")
+    : "尚未检查更新";
+  const plans = state.snapshot?.pricing?.plans || [];
+  const seen = new Set();
+  priceModel.replaceChildren();
+  function addGroup(label, names) {
+    const group = element("optgroup");
+    group.label = label;
+    for (const key of names) {
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      group.append(new Option(key, key));
+    }
+    if (group.children.length) priceModel.append(group);
+  }
+  const missing = new Set();
+  for (const row of state.snapshot?.rows || []) {
+    if (!row[unpriced]) continue;
+    for (const [id, ...counts] of row[charges] || []) {
+      if (counts.some((n, i) => n && plans[id].rates[i] == null)) missing.add(plans[id].priceKey);
+    }
+  }
+  addGroup("已自定义", Object.keys(info.custom));
+  addGroup("有用量缺价", [...missing].sort());
+  addGroup("本机使用过", plans.map(p => p.priceKey).sort());
+  addGroup("其他模型", Object.keys(info.models));
+  if (seen.has(selected)) priceModel.value = selected;
+  showPriceFields();
+}
+
+async function editPrices(action, data) {
+  if (pricingBusy) return;
+  pricingBusy = true;
+  const controls = [...priceDialog.querySelectorAll("input, select, button:not([type=submit]), #price-save")];
+  const message = $("price-message");
+  const checking = action === "check";
+  const selected = priceModel.value;
+  const draft = priceFields.map(x => x.value);
+  controls.forEach(x => x.disabled = true);
+  message.textContent = checking ? "正在检查 GitHub 价格表…" : action === "model" ? "正在重算历史费用…" : "";
+  try {
+    const info = await request(checking ? "prices/check" : "prices", action === "load" ? "GET" : "POST", data);
+    if (action === "model" || info.result === "updated") await loadData();
+    showPrices(info, selected);
+    if ((checking || action === "auto") && selected === priceModel.value)
+      priceFields.forEach((field, i) => field.value = draft[i]);
+    if (action === "model") message.textContent = state.snapshot?.pricing?.legacy
+      ? "已保存。索引重建完成后生效。" : "已重算历史费用。";
+    else if (checking) message.textContent = ({
+      updated: "价格表已更新，已重算历史费用。", current: "已是最新价格表。",
+      failed: "未能获取有效的新价格表，继续使用本地价格。", busy: "自动检查正在进行中，请稍后重试。",
+    })[info.result];
+    else if (action === "auto") message.textContent = info.auto ? "已开启每日检查。" : "已关闭每日检查。";
+  } catch {
+    if (priceInfo) $("price-auto").checked = priceInfo.auto && !priceInfo.offline;
+    message.textContent = "无法读取或保存单价，请检查输入后重试。";
+  } finally {
+    pricingBusy = false;
+    controls.forEach(x => x.disabled = !priceInfo);
+    $("price-reset").disabled = !priceInfo || !Object.hasOwn(priceInfo.custom, priceModel.value);
+    $("price-auto").disabled = $("price-check").disabled = !priceInfo || priceInfo.offline;
+  }
+}
+
+$("price-settings").addEventListener("click", () => {
+  priceDialog.showModal();
+  editPrices("load");
+});
+$("price-auto").addEventListener("change", () => editPrices("auto", {auto: $("price-auto").checked}));
+$("price-check").addEventListener("click", () => editPrices("check"));
+priceModel.addEventListener("change", () => {
+  showPriceFields();
+  $("price-message").textContent = "";
+});
+$("price-editor").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const rates = priceFields.map(field => field.value === "" ? null : field.valueAsNumber);
+  if (rates.every(rate => rate === null)) {
+    $("price-message").textContent = "请填写至少一项单价，或选择恢复默认。";
+    return;
+  }
+  editPrices("model", {model: priceModel.value, rates});
+});
+$("price-reset").addEventListener("click", () => editPrices("model", {model: priceModel.value, rates: null}));
 
 const rangeMenu = $("range-options");
 function showRangeMenu(open, returnFocus = false) {

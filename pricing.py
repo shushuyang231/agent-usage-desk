@@ -1,71 +1,50 @@
-"""Versioned USD list rates per million text tokens."""
+"""Standard USD rates per million text tokens. Order: fresh, read, write, output."""
 
-from datetime import datetime
+from datetime import date, datetime
+from functools import lru_cache
+import json
+import math
+from pathlib import Path
 import re
 from typing import NamedTuple
 
-PRICE_CHECKED_AT = "2026-11-21"
 PRICE_SOURCES = {
     "openai": "https://developers.openai.com/api/docs/pricing",
     "google": "https://ai.google.dev/gemini-api/docs/pricing",
     "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
 }
 
-# fresh input, cached read, cache write (short retention), output
-RATES = {
-    "gpt-6.2-astra": (8, .4, 10, 40),
-    "gpt-6.2-sol": (2, .1, 2.5, 10),
-    "gpt-6.1-sol": (2, .1, 2.5, 10),
-    "gpt-6.1-terra": (1, .05, 1.25, 5),
-    "gpt-6-astra": (10, 1, 12.5, 50),
-    "gpt-6-sol": (2, .2, 2.5, 10),
-    "gpt-6-luna": (.1, .01, .125, .5),
-    "gpt-5.6-sol": (4, .4, 5, 20),
-    "gpt-5.6-terra": (2, .2, 2.5, 12),
-    "gpt-5.6-luna": (.2, .02, .25, 1.2),
-    "gpt-5.5": (5, .5, None, 30),
-    "gpt-5.5-pro": (30, None, None, 180),
-    "gpt-5.4": (2.5, .25, None, 15),
-    "gpt-5.4-mini": (.75, .075, None, 4.5),
-    "gpt-5.4-nano": (.2, .02, None, 1.25),
-    "gpt-5.3-codex": (1.75, .175, None, 14),
-    "gpt-5.2-codex": (1.75, .175, None, 14),
-    "gpt-5.2": (1.75, .175, None, 14),
-    "gpt-5.1-codex": (1.25, .125, None, 10),
-    "gpt-5.1": (1.25, .125, None, 10),
-    "gpt-5": (1.25, .125, None, 10),
-    "gpt-5-mini": (.25, .025, None, 2),
-    "gpt-5-nano": (.05, .005, None, .4),
-    "gemini-4-neon": (3, .15, None, 15),
-    "gemini-4-hydrogen": (1.5, .075, None, 7.5),
-    "gemini-3.7-flash": (1.5, .15, None, 7.5),
-    "gemini-3.6-flash": (1.5, .15, None, 7.5),
-    "gemini-3.1-pro": (2, .2, None, 12),
-    "gemini-3-pro": (2, .2, None, 12),
-    "gemini-3-flash-preview": (.5, .05, None, 3),
-    "gemini-3.1-flash-lite": (.25, .025, None, 1.5),
-    "gemini-2.5-pro": (1.25, .125, None, 10),
-    "gemini-2.5-flash": (.3, .03, None, 2.5),
-    "gemini-2.5-flash-lite": (.1, .01, None, .4),
-    "claude-opus-5-5": (4, .2, 5, 20),
-    "claude-sonnet-5-5": (2, .1, 2.5, 10),
-    "claude-opus-4-6": (5, .5, 6.25, 25),
-    "claude-opus-4-5": (5, .5, 6.25, 25),
-    "claude-sonnet-4-6": (3, .3, 3.75, 15),
-    "claude-sonnet-4-5": (3, .3, 3.75, 15),
-    "claude-sonnet-4": (3, .3, 3.75, 15),
-    "claude-opus-4": (15, 1.5, 18.75, 75),
-    "claude-haiku-4-5": (1, .1, 1.25, 5),
-}
-OPENAI_LONG = frozenset({
-    "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra",
-    "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
-})
-GEMINI_LONG = {
-    "gemini-3.1-pro": (4, .4, None, 18),
-    "gemini-3-pro": (4, .4, None, 18),
-    "gemini-2.5-pro": (2.5, .25, None, 15),
-}
+
+def valid_rates(rates):
+    return (isinstance(rates, list) and len(rates) == 4 and any(x is not None for x in rates)
+            and all(x is None or (type(x) in (int, float) and 0 <= x <= 1_000_000 and math.isfinite(x))
+                    for x in rates))
+
+
+def parse_catalog(raw):
+    table = json.loads(raw)
+    if (not isinstance(table, dict) or set(table) != {"schema", "revision", "updated", "models"}
+            or type(table["schema"]) is not int or table["schema"] != 1
+            or type(table["revision"]) is not int or not 1 <= table["revision"] <= 2**31
+            or not isinstance(table["models"], dict) or not 1 <= len(table["models"]) <= 3000):
+        raise ValueError("Invalid price catalog")
+    date.fromisoformat(table["updated"])
+    for model, rule in table["models"].items():
+        if (not re.fullmatch(r"[a-z0-9][a-z0-9._:/-]{0,99}", model) or not isinstance(rule, dict)
+                or set(rule) not in ({"rates"}, {"rates", "threshold", "long"}, {"rates", "change", "after"})
+                or not valid_rates(rule["rates"])):
+            raise ValueError("Invalid model or rates")
+        if "long" in rule and (type(rule["threshold"]) is not int or not 1 <= rule["threshold"] <= 100_000_000
+                               or not valid_rates(rule["long"])):
+            raise ValueError("Invalid context tier")
+        if "change" in rule:
+            date.fromisoformat(rule["change"])
+            if not valid_rates(rule["after"]):
+                raise ValueError("Invalid price change")
+    return table
+
+
+BUILTIN = parse_catalog(Path(__file__).with_name("prices.json").read_bytes())
 
 
 class Price(NamedTuple):
@@ -82,43 +61,35 @@ class Price(NamedTuple):
         return cost / 1_000_000, unpriced
 
 
+@lru_cache(maxsize=2048)
 def base_model(model):
     name = model.lower().strip().replace(" ", "-")
     name = re.sub(r"^(openai|anthropic|google|gemini|vertex_ai)/", "", name)
     name = re.sub(r"-(\d{4}-\d\d-\d\d|\d{8})$", "", name)
     name = re.sub(r"(?<=\d)\.(?=\d(?:-|$))", "-", name) if name.startswith("claude-") else name
-    name = re.sub(r"-(?:extra-low|extra-high|xhigh|medium|high|low|thinking|trial)$", "", name)
-    return name.replace("-tiered", "").removesuffix("-preview") if name.startswith("gemini-4-") else (
-        name.replace("-tiered", "") if name.startswith("gemini-3.8-flash") else name
-    )
+    if name.startswith(("gpt-", "gemini-", "claude-")):
+        name = re.sub(r"-(?:extra-low|extra-high|x-?high|medium|high|low|max|minimal|none|(?:non-)?thinking|trial)$", "", name)
+    if name.startswith("gemini-4-"):
+        name = name.replace("-tiered", "").removesuffix("-preview")
+    elif name.startswith("gemini-3.8-flash"):
+        name = name.replace("-tiered", "")
+    return {"gpt-5-codex": "gpt-5", "gpt-5.6": "gpt-5.6-sol"}.get(name, name)
 
 
-def price_for(label, day, input_tokens):
+def price_for(label, day, input_tokens, catalog=BUILTIN, custom=None):
     model = base_model(label)
-    model = {"gpt-5-codex": "gpt-5", "gpt-5.6": "gpt-5.6-sol"}.get(model, model)
-    rates = RATES.get(model)
-    cutoff = None
-    if model in ("gemini-4-argon", "gemini-4-carbon"):
-        cutoff = "2026-12-01"
-        rates = (2, .1, None, 10) if day < cutoff else (4, .2, None, 20)
-    elif model in ("gemini-3.8-flash", "gemini-3.8-flash-n"):
-        cutoff = "2027-01-01"
-        rates = (.75, .075, None, 3.75) if day < cutoff else (1.5, .15, None, 7.5)
-    if rates is None:
-        return Price(None, (None,) * 4, None, False, None, None)
-    threshold = None
-    if model in OPENAI_LONG:
-        threshold = 272_000
-        if input_tokens > threshold:
-            rates = tuple(value * multiplier if value is not None else None
-                          for value, multiplier in zip(rates, (2, 2, 2, 1.5)))
-    elif model in GEMINI_LONG:
-        threshold = 200_000
-        if input_tokens > threshold:
-            rates = GEMINI_LONG[model]
-    return Price(model, rates, threshold, threshold is not None and input_tokens > threshold,
-                 cutoff if cutoff and day >= cutoff else None,
-                 cutoff if cutoff and day < cutoff else None)
+    rule = catalog["models"].get(model, {})
+    threshold = rule.get("threshold")
+    long_context = threshold is not None and input_tokens > threshold
+    cutoff = rule.get("change")
+    changed = cutoff and day >= cutoff
+    rates = rule.get("after" if changed else "long" if long_context else "rates", (None,) * 4)
+    if custom and model in custom:
+        rates = [base if override is None else override for base, override in zip(rates, custom[model])]
+    elif not rule:
+        model = None
+    return Price(model, tuple(rates), threshold, long_context,
+                 cutoff if changed else None, cutoff if not changed else None)
 
 
 def estimate(event):

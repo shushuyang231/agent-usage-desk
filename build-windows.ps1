@@ -60,6 +60,7 @@ Copy-Item -LiteralPath (Join-Path $project 'DeskWindow.exe.config') -Destination
 $packageArguments = @(
     '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--name', $Name,
     '--icon', "$project/desk.ico", '--add-data', "$project/ui;ui",
+    '--add-data', "$project/prices.json;.",
     '--add-data', "$project/THIRD_PARTY.txt;.", '--add-data', "$hostBuild;host",
     '--specpath', "$BuildDirectory/spec", '--workpath', "$BuildDirectory/pack", '--distpath', $OutputDirectory,
     "$project/app.py"

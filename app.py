@@ -137,6 +137,8 @@ def handler_for(index, prefix, preference):
                     result["snapshot"] = snapshot
                     result["sourcePreferences"] = load_sources()
                 self.reply(json_data(result).encode(), "application/json; charset=utf-8")
+            elif target == "api/prices":
+                self.reply(json_data(index.prices.info()).encode(), "application/json; charset=utf-8")
             elif target in ASSETS:
                 file = UI / target
                 if file.is_file():
@@ -163,6 +165,27 @@ def handler_for(index, prefix, preference):
                 return
             if self.path == prefix + "api/refresh":
                 index.start()
+            elif self.path in (prefix + "api/prices", prefix + "api/prices/check"):
+                try:
+                    if self.path.endswith("/check"):
+                        result = index.prices.check(manual=True)
+                        changed = result == "updated"
+                    else:
+                        size = int(self.headers.get("Content-Length", 0))
+                        if not 0 < size <= 4096 or self.headers.get_content_type() != "application/json":
+                            raise ValueError
+                        changed = index.prices.configure(json.loads(self.rfile.read(size)))
+                        result = "saved"
+                    if changed:
+                        index.reprice()
+                except (TypeError, ValueError, RecursionError):
+                    self.send_error(400)
+                    return
+                except OSError:
+                    self.send_error(500)
+                    return
+                self.reply(json_data({"result": result, **index.prices.info()}).encode(), "application/json; charset=utf-8")
+                return
             elif self.path == prefix + "api/quit":
                 if index.data()[1]["running"]:
                     self.send_error(409)
@@ -232,6 +255,7 @@ def handler_for(index, prefix, preference):
 def main():
     parser = argparse.ArgumentParser(description=APP)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--offline", action="store_true")
     parser.add_argument("--no-scan", action="store_true")
     parser.add_argument("--state", type=Path)
     parser.add_argument("--codex-root", type=Path)
@@ -254,7 +278,8 @@ def main():
                 if re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}/[A-Za-z0-9_-]+/", url):
                     open_dashboard(url, state)
             return
-        index = UsageIndex(state, codex.resolve(), gemini.resolve(), claude.expanduser().resolve(), dsh.expanduser().resolve())
+        index = UsageIndex(state, codex.resolve(), gemini.resolve(), claude.expanduser().resolve(), dsh.expanduser().resolve(),
+                           offline=args.offline)
         prefix = "/" + secrets.token_urlsafe(24) + "/"
         preference = state / "appearance.txt"
         with ThreadingHTTPServer(("127.0.0.1", 0), handler_for(index, prefix, preference)) as server:
@@ -263,6 +288,9 @@ def main():
             try:
                 if not args.no_scan:
                     index.start()
+                    if not args.offline:
+                        threading.Thread(target=index.prices.monitor, args=(index.reprice,),
+                                         daemon=True, name="price-check").start()
                 if args.no_browser:
                     if sys.stdout:
                         print(url, flush=True)

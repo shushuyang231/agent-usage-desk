@@ -1,0 +1,113 @@
+import json
+import tempfile
+import unittest
+from contextlib import closing
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+
+from engine import UsageIndex
+from price_updates import DAY, PriceStore
+from pricing import BUILTIN, price_for, parse_catalog
+from test_usage import rollout, token_count
+
+MODEL = "gpt-6.3-astra"
+
+
+def revised():
+    table = deepcopy(BUILTIN)
+    table["revision"] += 1
+    table["models"][MODEL]["rates"][0] = 9
+    return table
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.store = PriceStore(self.root)
+
+    def test_astra(self):
+        standard = price_for("openai/gpt-6.3-astra-max", "2026-12-12", 272000)
+        self.assertEqual(standard.rates, (8, .4, 10, 40))
+        self.assertEqual(standard.estimate((8000, 2000, 0, 1000)), (.1048, 0))
+        self.assertEqual(price_for(MODEL, "2026-12-12", 272001).rates, (16, .8, 20, 60))
+
+    @patch("price_updates.download", return_value=BUILTIN)
+    def test_daily_interval_restart_and_opt_out(self, fetch):
+        with patch("price_updates.time.time", return_value=DAY):
+            self.assertEqual(self.store.check(), "current")
+            self.assertEqual(PriceStore(self.root).check(), "skip")
+        with patch("price_updates.time.time", return_value=DAY * 2):
+            self.assertEqual(self.store.check(), "current")
+        self.store.configure({"auto": False})
+        self.assertEqual(PriceStore(self.root).check(), "skip")
+        self.assertEqual(self.store.check(manual=True), "current")
+        PriceStore(self.root, offline=True).check(manual=True)
+        self.assertEqual(fetch.call_count, 3)
+        fetch.assert_called_with()
+
+    def test_offline_corrupt_cache_and_rollback(self):
+        with patch("price_updates.download", return_value=revised()):
+            self.assertEqual(self.store.check(), "updated")
+        self.assertEqual(PriceStore(self.root).view()[0], revised())
+        with patch("price_updates.download", side_effect=OSError):
+            self.assertEqual(self.store.check(manual=True), "failed")
+            self.assertEqual(self.store.check(), "skip")
+        with patch("price_updates.download", return_value=BUILTIN):
+            self.assertEqual(self.store.check(manual=True), "failed")
+        self.assertEqual(PriceStore(self.root).view()[0], revised())
+        self.store.cache.write_bytes(b"invalid")
+        self.assertEqual(PriceStore(self.root).view()[0], BUILTIN)
+
+    def test_untrusted_input(self):
+        for bad in ([-1, 2, 3, 4], [True, 2, 3, 4], [None] * 4, ["1", 2, 3, 4],
+                    [1], [1e12, 0, 0, 0], [0, 0, float("nan"), 2]):
+            with self.subTest(bad=bad):
+                table = revised()
+                table["models"][MODEL]["rates"] = bad
+                with self.assertRaises(ValueError):
+                    parse_catalog(json.dumps(table))
+                with self.assertRaises(ValueError):
+                    self.store.configure({"model": MODEL, "rates": bad})
+        partial = revised()
+        del partial["models"][MODEL]
+        with patch("price_updates.download", return_value=partial):
+            self.assertEqual(self.store.check(), "failed")
+        self.assertEqual(self.store.view(), (BUILTIN, {}))
+
+    def test_reprice_history_without_reading_logs(self):
+        codex = self.root / "codex"
+        rollout(codex, "both", token_count(MODEL, 100, 0, 20), token_count(MODEL, 300000, 0, 10))
+        index = UsageIndex(self.root, codex, self.root / "agy")
+        original = index.scan_blocking()["rows"][0]
+        self.assertEqual(len(original[14]), 2)
+        index.prices.configure({"model": MODEL, "rates": [None, None, None, 0]})
+        with patch("engine.summarize_file", side_effect=AssertionError("read log again")):
+            with patch("price_updates.download", return_value=revised()):
+                self.assertEqual(index.prices.check(), "updated")
+            index.reprice()
+            row = index.data()[0]["rows"][0]
+            self.assertAlmostEqual(row[10], 4.8009)
+            self.assertEqual(row[5:10], original[5:10])
+            other = UsageIndex(self.root, codex, self.root / "agy")
+            self.assertEqual(other.data()[0]["rows"][0], row)
+            other.prices.configure({"model": MODEL, "rates": None})
+            other.reprice()
+            self.assertAlmostEqual(other.data()[0]["rows"][0][10], 4.8023)
+
+    def test_upgrade_from_060(self):
+        codex = self.root / "codex"
+        source = rollout(codex, "upgrade", token_count(MODEL, 10000, 2000, 1000))
+        index = UsageIndex(self.root, codex, self.root / "agy")
+        plan = [None, [None] * 4, None, False, None, None]
+        old = ["2026-12-12", "codex", MODEL, "demo", "codex:upgrade", MODEL, plan,
+               8000, 2000, 0, 1000, 0, 0, 11000, 1, 0]
+        with closing(index.connect()) as db, db:
+            db.execute("INSERT INTO files VALUES(?,?,?,?)", ("codex", str(source), "old", json.dumps([old])))
+            db.executemany("INSERT INTO meta VALUES (?,?)", [
+                ("version", "4"), ("scan", json.dumps({"pricesCheckedAt": "2026-11-21", "sources": {}}))])
+        upgraded = UsageIndex(self.root, codex, self.root / "agy")
+        self.assertEqual(upgraded.data()[0]["rows"][0][11], 11000)
+        self.assertEqual(upgraded.scan_blocking()["rows"][0][10:12], [.1048, 0])

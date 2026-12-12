@@ -14,18 +14,19 @@ from pathlib import Path
 
 from zstandard import ZstdError
 
-from pricing import PRICE_CHECKED_AT, PRICE_SOURCES, price_for
+from pricing import PRICE_SOURCES, base_model, price_for
+from price_updates import PriceStore
 from readers import (
     UNKNOWN_PROJECT, db_fingerprint, discover_antigravity, discover_claude, discover_codex, discover_dsh,
     read_antigravity, read_claude, read_codex, read_dsh, titles,
 )
 
-VERSION = 4
+VERSION = 5
 READERS = {"codex": read_codex, "agy": read_antigravity, "claude": read_claude, "dsh": read_dsh}
-LEGACY_VERSIONS = (2, 3)
+LEGACY_VERSIONS = (2, 3, 4)
 MODEL_FAMILY = re.compile(r"^(?:(?:openai|anthropic|google|gemini|vertex_ai)/)?(?:gpt|o\d+|gemini|claude)-", re.I)
 MODEL_EFFORT = re.compile(
-    r"-(?:extra-(?:low|high)|x-?high|none|minimal|low|medium|high|(?:non-)?thinking)"
+    r"-(?:extra-(?:low|high)|x-?high|max|none|minimal|low|medium|high|(?:non-)?thinking)"
     r"(?=$|-\d{4}-\d{2}-\d{2}$|-\d{8}$)", re.I,
 )
 GEMINI_ROUTING = re.compile(r"^((?:(?:google|gemini|vertex_ai)/)?gemini-(?:4-[a-z]+|3\.8-flash(?:-n)?))-tiered$", re.I)
@@ -63,12 +64,11 @@ def summarize_file(source, path):
         project = event.project or UNKNOWN_PROJECT
         project = os.path.normcase(project) if event.project else project
         amounts = (event.fresh, event.read, event.write, event.output)
-        price = price_for(event.model, day, sum(amounts[:3]))
-        cost, unpriced = price.estimate(amounts)
+        # Preserve request size so future tiers can be applied without reading logs again.
         rows.append([
             day, source, event.model, project, source + ":" + event.session,
-            event.recorded_model or event.model, price,
-            *amounts, event.reasoning, cost, unpriced, 1, sum(amounts) if event.approximate_date else 0,
+            event.recorded_model or event.model, sum(amounts[:3]),
+            *amounts, event.reasoning, 1, sum(amounts) if event.approximate_date else 0,
         ])
     return combine_rows(rows, key_columns=7)
 
@@ -102,12 +102,15 @@ class IncompleteRebuild(Exception):
 
 
 class UsageIndex:
-    def __init__(self, state_dir, codex_root, agy_root, claude_root=None, dsh_root=None):
+    def __init__(self, state_dir, codex_root, agy_root, claude_root=None, dsh_root=None, offline=False):
         self.path = Path(state_dir) / "usage-index.sqlite3"
         self.codex_root = codex_root
         self.agy_root = agy_root
         self.optional_sources = {"claude": (claude_root, discover_claude), "dsh": (dsh_root, discover_dsh)}
         self.lock = threading.Lock()
+        self.writer = threading.Lock()
+        self.prices = PriceStore(state_dir, offline)
+        self.generation = 0
         self.status = {"running": False, "done": 0, "total": 0}
         self.snapshot = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,35 +145,53 @@ class UsageIndex:
     def make_snapshot(self, db, metadata, version):
         plans = []
         plan_ids = {}
-        breakdown = defaultdict(list)
+        breakdown = defaultdict(lambda: defaultdict(lambda: [0, 0, 0, 0]))
+        catalog, custom = self.prices.view()
 
         def display_rows():
             for (raw,) in db.execute("SELECT rows FROM files"):
                 for row in json.loads(raw):
                     key = row[:5]
                     key[2] = display_model(key[2])
-                    if version != VERSION:
+                    if version < 4:
                         yield [*key, *row[5:]]
                         continue
-                    recorded, price = row[5:7]
-                    signature = json_data([recorded, price])
+                    recorded = row[5]
+                    amounts = row[7:11]
+                    if version == 4:
+                        # Keep the previous report readable until the upgrade commits.
+                        price = tuple(row[6])
+                        price = (price[0], tuple(price[1]), *price[2:])
+                        values = row[7:]
+                        overrides = None
+                    else:
+                        price = price_for(row[2], row[0], row[6], catalog, custom)
+                        values = [*amounts, row[11], *price.estimate(amounts), *row[12:]]
+                        overrides = custom.get(price.model)
+                    signature = (recorded, price, base_model(row[2]))
                     if signature not in plan_ids:
                         plan_ids[signature] = len(plans)
                         model, rates, threshold, long_context, effective_from, effective_before = price
                         plans.append({
-                            "recordedModel": recorded, "model": model, "rates": rates,
+                            "recordedModel": recorded, "model": model, "rates": list(rates),
+                            "priceKey": signature[2], "custom": overrides,
                             "threshold": threshold, "longContext": long_context,
                             "effectiveFrom": effective_from, "effectiveBefore": effective_before,
                         })
-                    breakdown[tuple(key)].append([plan_ids[signature], *row[7:11]])
-                    yield [*key, *row[7:]]
+                    counts = breakdown[tuple(key)][plan_ids[signature]]
+                    for i, amount in enumerate(amounts):
+                        counts[i] += amount
+                    yield [*key, *values]
 
         all_rows = combine_rows(display_rows())
         pricing = None
-        if version == VERSION:
+        if version >= 4:
             for row in all_rows:
-                row.append(breakdown[tuple(row[:5])])
-            pricing = {"plans": plans, "sources": PRICE_SOURCES, "checkedAt": metadata["pricesCheckedAt"]}
+                row.append([[i, *counts] for i, counts in breakdown[tuple(row[:5])].items()])
+            if version == VERSION:
+                metadata["pricesCheckedAt"] = catalog["updated"]
+            pricing = {"plans": plans, "sources": PRICE_SOURCES, "checkedAt": metadata["pricesCheckedAt"],
+                       "legacy": version != VERSION}
         identified = [Path(path) for (path,) in db.execute("SELECT path FROM files WHERE source='agy'")]
         try:
             names = titles(self.codex_root, identified)
@@ -188,7 +209,7 @@ class UsageIndex:
             if self.status["running"]:
                 return False
             self.status = {"running": True, "done": 0, "total": 0,
-                           "rebuilding": bool(self.snapshot and self.snapshot["pricing"] is None)}
+                           "rebuilding": bool(self.snapshot and (self.snapshot["pricing"] or {}).get("legacy", True))}
         threading.Thread(target=self._scan, daemon=True, name="local-usage-scan").start()
         return True
 
@@ -205,7 +226,19 @@ class UsageIndex:
             with self.lock:
                 self.status["running"] = False
 
+    def reprice(self):
+        with self.writer, closing(self.connect()) as db:
+            db.execute("BEGIN")
+            snapshot = self.load_snapshot(db)
+            with self.lock:
+                self.snapshot = snapshot
+                self.generation += 1
+
     def scan_blocking(self):
+        with self.writer:
+            return self._scan_files()
+
+    def _scan_files(self):
         sources = {
             "codex": inspect_source(self.codex_root, discover_codex),
             "agy": inspect_source(self.agy_root, discover_antigravity),
@@ -266,14 +299,15 @@ class UsageIndex:
                 self.status["sources"] = diagnostics
             if version in LEGACY_VERSIONS and incomplete:
                 raise IncompleteRebuild
-            metadata = {"scannedAt": local_time(), "sources": diagnostics, "pricesCheckedAt": PRICE_CHECKED_AT}
+            metadata = {"scannedAt": local_time(), "sources": diagnostics, "pricesCheckedAt": self.prices.view()[0]["updated"]}
             db.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (str(VERSION),))
             db.execute("INSERT OR REPLACE INTO meta VALUES('scan',?)", (json_data(metadata),))
             snapshot = self.make_snapshot(db, metadata, VERSION)
         with self.lock:
             self.snapshot = snapshot
+            self.generation += 1
         return snapshot
 
     def data(self):
         with self.lock:
-            return self.snapshot, self.status.copy()
+            return self.snapshot, {**self.status, "generation": self.generation}
