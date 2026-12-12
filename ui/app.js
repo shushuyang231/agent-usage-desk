@@ -201,7 +201,6 @@ function render() {
   state.report = { rows, totals, platforms, start, end };
   setKPIs(totals, sessions, dates);
   renderSources(platforms, totals);
-  renderSourceHealth();
   renderNotice(totals, start, end, missingModels);
   $("source-legend").replaceChildren(...visibleSources().filter((id) => state.source === "all" || state.source === id).map((id) => {
     const label = element("span");
@@ -253,42 +252,48 @@ function renderSources(platforms, totals) {
     bar.max = 1;
     bar.value = fraction;
     bar.setAttribute("aria-label", name + " token 占比");
-    const item = element("div");
-    item.append(heading, bar);
+    const item = element("div", "", "source-item");
+    item.setAttribute("role", "listitem");
+    item.append(heading, bar, sourceHealth(id));
     parts.push(item);
   }
   $("source-composition").replaceChildren(...parts);
 }
 
-function renderSourceHealth() {
-  const health = [element("strong", "本机数据源")];
+const scanClock = new Intl.DateTimeFormat("zh-CN", { timeStyle: "short", hour12: false });
+
+function sourceHealth(id) {
   const attempt = state.progress.error ? state.progress.sources : null;
-  for (const id of visibleSources()) {
-    const name = SOURCES[id];
-    const scan = attempt?.[id] || state.snapshot?.sources[id];
-    const label = element("span", name);
-    const messages = [];
-    let detail = "等待首次扫描";
-    if (scan) {
-      if (scan.state === "missing") detail = "找不到数据目录";
-      else if (scan.state === "unreadable") detail = "目录读取失败";
-      else if (scan.files) detail = scan.read + " / " + scan.files + " 个文件";
-      else detail = scan.state === "ok" ? "目录内没有会话文件" : "未发现记录";
-      if (scan.errors) messages.push(scan.errors + " 个文件读取失败");
-      if (scan.retained) messages.push(scan.retained + " 个文件沿用旧结果");
-    }
-    const row = element("div", "", "health-row");
-    row.append(label, element("small", detail));
-    if (messages.length) row.append(element("small", messages.join(" · "), "health-warning"));
-    const scannedAt = scan?.scannedAt || (scan ? state.lastScan : "");
-    if (scannedAt) row.append(element("small", "扫描于 " + localDateTime.format(new Date(scannedAt)), "health-meta"));
-    if (scan?.files && !scan.errors && !attempt && (state.source === "all" || state.source === id)
-        && !state.report?.platforms[id].tokens) {
-      row.append(element("small", "当前筛选范围内无用量", "health-meta"));
-    }
-    health.push(row);
+  const scan = attempt?.[id] || state.snapshot?.sources[id];
+  const row = element("div", "", "source-health");
+  if (!scan) {
+    row.textContent = "等待首次扫描";
+    return row;
   }
-  $("source-health").replaceChildren(...health);
+  let detail;
+  if (scan.state === "missing") detail = "找不到数据目录";
+  else if (scan.state === "unreadable") detail = "目录读取失败";
+  else if (scan.files) detail = scan.read + " / " + scan.files + " 个文件";
+  else detail = scan.state === "ok" ? "目录内没有会话文件" : "未发现记录";
+  row.append(element("span", detail));
+  const scannedAt = scan.scannedAt || state.lastScan;
+  if (scannedAt) {
+    const stamp = new Date(scannedAt);
+    const time = element("time", "扫描于 " + (formatDate(stamp) === state.today
+      ? scanClock.format(stamp) : localDateTime.format(stamp)));
+    time.dateTime = scannedAt;
+    time.title = localDateTime.format(stamp);
+    row.append(time);
+  }
+  const warnings = [];
+  if (scan.errors) warnings.push(scan.errors + " 个文件读取失败");
+  if (scan.retained) warnings.push(scan.retained + " 个文件沿用旧结果");
+  if (warnings.length) row.append(element("span", warnings.join(" · "), "health-warning"));
+  if (scan.files && !scan.errors && !attempt && (state.source === "all" || state.source === id)
+      && !state.report?.platforms[id].tokens) {
+    row.append(element("span", "当前筛选范围内无用量", "health-meta"));
+  }
+  return row;
 }
 
 function renderNotice(totals, start, end, missingModels) {
@@ -698,6 +703,7 @@ for (const [theme, button] of themeChoices) {
 }
 
 function status(progress) {
+  const previousError = state.progress.error;
   state.progress = progress;
   state.running = !!progress.running;
   $("refresh").disabled = state.running || state.closed;
@@ -707,7 +713,7 @@ function status(progress) {
   else if (progress.error) $("as-of").textContent = progress.error;
   else if (state.lastScan) $("as-of").textContent = "更新于 " + localDateTime.format(new Date(state.lastScan));
   else $("as-of").textContent = "等待首次扫描";
-  renderSourceHealth();
+  if (state.report && previousError !== progress.error) renderSources(state.report.platforms, state.report.totals);
 }
 
 async function loadData() {

@@ -28,6 +28,23 @@ class UpdateTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.store = PriceStore(self.root)
 
+    def test_fable_prices_and_070_upgrade(self):
+        # A v0.7.0 installation can load the new models without replacing its EXE.
+        old = deepcopy(BUILTIN)
+        old["revision"] = 1
+        for name in ("claude-fable-5-1", "claude-fable-5-2"):
+            del old["models"][name]
+        self.store.catalog = old
+        with patch("price_updates.download", return_value=BUILTIN):
+            self.assertEqual(self.store.check(manual=True), "updated")
+        catalog = parse_catalog(self.store.cache.read_bytes())
+        for name, rates in (("claude-fable-5-2", (8, .2, 10, 40)), ("claude-fable-5-1", (10, .25, 12.5, 50))):
+            with self.subTest(model=name):
+                self.assertIsNone(price_for(name, "2026-12-12", 100, old).model)
+                plan = price_for(name, "2026-12-12", 300_000, catalog)
+                self.assertEqual(plan.rates, rates)
+                self.assertEqual(plan.estimate((100, 100, 100, 100))[1], 0)
+
     def test_astra(self):
         standard = price_for("openai/gpt-6.3-astra-max", "2026-12-12", 272000)
         self.assertEqual(standard.rates, (8, .4, 10, 40))

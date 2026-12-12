@@ -156,6 +156,39 @@ try {
   await pickSource("show");
   await waitFor(() => run("!document.querySelector('[data-source=claude]').hidden"), "Claude Code source did not appear");
   assert.equal((await request(new URL("api/data", url))).sourcePreferences.claude, "show");
+  const checkPanels = async (width, count) => {
+    await command("Emulation.setDeviceMetricsOverride", {width, height: 850, deviceScaleFactor: 1, mobile: false});
+    const layout = await run(`(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const chart = box("#chart"), trend = box(".trend"), legend = box(".legend"), sources = box(".sources");
+      return {
+        sources: document.querySelectorAll(".source-item .source-health time").length,
+        extraSpace: trend.bottom - legend.bottom,
+        fillsTrack: Math.abs(chart.bottom - legend.top) < 1 && chart.height >= 212,
+        aligned: innerWidth <= 650 ? sources.top >= trend.bottom : Math.abs(trend.bottom - sources.bottom) < 1,
+        fits: [...document.querySelectorAll(".source-item")].every(x => x.scrollWidth <= x.clientWidth + 1)
+      };
+    })()`);
+    assert.equal(layout.sources, count);
+    assert.ok(layout.extraSpace <= 2 && layout.fillsTrack && layout.aligned && layout.fits, JSON.stringify(layout));
+  };
+  await checkPanels(1366, 3);
+  await checkPanels(960, 3);
+  await run(`(() => {
+    const selector = document.querySelectorAll('#source-settings-list select')[1];
+    selector.value = "show";
+    selector.dispatchEvent(new Event('change'));
+  })()`);
+  await waitFor(() => run("!document.querySelector('[data-source=dsh]').hidden"), "DeepSeek Harness source did not appear");
+  await checkPanels(960, 4);
+  await checkPanels(560, 4);
+  await command("Emulation.clearDeviceMetricsOverride");
+  await run(`(() => {
+    const selector = document.querySelectorAll('#source-settings-list select')[1];
+    selector.value = "auto";
+    selector.dispatchEvent(new Event('change'));
+  })()`);
+  await waitFor(() => run("document.querySelector('[data-source=dsh]').hidden"), "DeepSeek Harness did not hide");
   await pickSource("hide");
   await waitFor(() => run("document.querySelector('[data-source=claude]').hidden"), "Claude Code source did not hide");
   await click("#source-dialog button[type=submit]");
@@ -167,7 +200,7 @@ try {
   assert.match(await content("#cost-rates"), /gpt-6\.2-sol-high/);
   assert.match(await content("#cost-rates"), /codex-auto-review/);
   assert.match(await content("#cost-rates"), /单次输入 > 272,000/);
-  assert.match(await content("#source-health"), /找不到数据目录/);
+  assert.match(await content("#source-composition"), /找不到数据目录/);
   await closeCost();
 
   await select("range", "yesterday");
@@ -177,7 +210,7 @@ try {
   assert.doesNotMatch(await content("#cost-rates"), /codex-auto-review/);
   await closeCost();
   await select("model-filter", "codex-auto-review");
-  assert.match(await content("#source-health"), /当前筛选范围内无用量/);
+  assert.match(await content("#source-composition"), /当前筛选范围内无用量/);
   await click("#clear");
   await select("range", "week");
   const monday = localDay(-((localDay(0).getDay() + 6) % 7));

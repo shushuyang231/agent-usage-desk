@@ -14,6 +14,11 @@ Agent Usage Desk 从兼容的本地会话记录统计 token，按模型、项目
 
 需要 Windows 10 / 11 x64、.NET Framework 4.8 或更新的 4.x 版本，以及 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。这个版本采用便携单文件分发，当前没有数字签名。日常打开和刷新无需登录或提供 API Key。升级时先关闭旧版窗口，再打开新版。索引重建期间仍可查看上次已保存的报表。
 
+## v0.7.1 更新
+
+- **补齐 Claude Fable 5.2 与 5.1 的单价。** 按 [Anthropic 标准费率](https://platform.claude.com/docs/en/about-claude/pricing) 估算，缓存写入采用 5 分钟费率。使用 v0.7.0 也可以在 **管理单价 → 立即检查更新** 获取第 2 版价格表，补算历史记录。
+- **多来源布局更紧凑。** 每个来源的文件读取情况和扫描时间直接显示在占比条下方。趋势图按可用高度重绘，窄窗口里两张卡片上下排列。
+
 ## v0.7.0 更新
 
 - **补算 GPT-6.3 Astra。** 按[官方标准文本费率](https://developers.openai.com/api/docs/models/gpt-6.3-astra)估算。单次输入超过 272,000 Token 时，整次请求按长上下文档计价。首次升级会从仍可读取的日志重建索引。

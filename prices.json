@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "updated": "2026-12-12",
   "models": {
     "gpt-6.3-astra": {"rates": [8, 0.4, 10, 40], "threshold": 272000, "long": [16, 0.8, 20, 60]},
@@ -38,6 +38,8 @@
     "gemini-2.5-pro": {"rates": [1.25, 0.125, null, 10], "threshold": 200000, "long": [2.5, 0.25, null, 15]},
     "gemini-2.5-flash": {"rates": [0.3, 0.03, null, 2.5]},
     "gemini-2.5-flash-lite": {"rates": [0.1, 0.01, null, 0.4]},
+    "claude-fable-5-2": {"rates": [8, 0.2, 10, 40]},
+    "claude-fable-5-1": {"rates": [10, 0.25, 12.5, 50]},
     "claude-opus-5-5": {"rates": [4, 0.2, 5, 20]},
     "claude-sonnet-5-5": {"rates": [2, 0.1, 2.5, 10]},
     "claude-opus-4-6": {"rates": [5, 0.5, 6.25, 25]},
