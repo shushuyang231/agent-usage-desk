@@ -140,9 +140,6 @@
 :root:not([data-theme="classic"]) .header-actions { grid-area: actions; position: relative; z-index: 1; justify-content: flex-start; }
 :root:not([data-theme="classic"]) .top p { margin-top: 8px; }
 :root:not([data-theme="classic"]) .top p::before { margin-bottom: 1px; background: var(--accent); }
-:root:not([data-theme="classic"]) .panel-heading h2::before {
-  content: ""; display: inline-block; width: 13px; height: 11px; margin-right: 7px; vertical-align: 1px;
-}
 
 /* The sloping edge echoes the bow. Parallel strings repeat on the data cards
    at a smaller scale, with the brightest tones reserved for the illustration. */
@@ -159,9 +156,9 @@
 [data-theme="starlight"] .hero-art {
   inset: 0 0 0 var(--art-edge); z-index: 0;
   clip-path: polygon(var(--art-slope) 0, 100% 0, 100% 100%, 0 100%);
-  background: linear-gradient(90deg, #211820af, #2118202e 31%, transparent 62%),
-    linear-gradient(0deg, #2617207d, transparent 36%),
-    url("./local-art/starlight.png") 61% 34% / cover no-repeat;
+  --veil: linear-gradient(90deg, #211820af, #2118202e 31%, transparent 62%),
+    linear-gradient(0deg, #2617207d, transparent 36%);
+  --position: 61% 34%;
 }
 [data-theme="starlight"] .hero-ornament {
   inset: 0 auto 0 var(--art-edge); width: var(--art-slope);
@@ -176,7 +173,7 @@
   transform: translateX(-9px);
   opacity: .5;
 }
-[data-theme="starlight"] .top:not([data-view="overview"]) .hero-art { background-position: center, center, center 38%; }
+[data-theme="starlight"] .top:not([data-view="overview"]) .hero-art { --position: center 38%; }
 [data-theme="starlight"] .hero-copy h1 {
   color: #fff0df; font-family: "Microsoft YaHei UI", "Segoe UI Variable", sans-serif;
   font-weight: 400; letter-spacing: .065em;
@@ -185,10 +182,7 @@
 [data-theme="starlight"] .top p::before { border-radius: 1px; transform: rotate(45deg); }
 [data-theme="starlight"] .header-actions .quiet { background: #30232b; border-color: #624c54; }
 [data-theme="starlight"] .brand-art { border-radius: 9px; }
-[data-theme="starlight"] .brand-art::before {
-  content: ""; width: 13px; height: 20px; transform: rotate(23deg);
-  background: var(--bow-lines);
-}
+
 [data-theme="starlight"] .kpis article.primary-kpi {
   position: relative; isolation: isolate; overflow: hidden; border-color: #80594e;
   background: radial-gradient(ellipse at 100% 125%, #88523750, transparent 76%), linear-gradient(118deg, #4b2d36, #2e222c 83%);
@@ -201,10 +195,7 @@
 }
 [data-theme="starlight"] .kpis .primary-kpi :is(span, small) { color: #e8cfc1; }
 [data-theme="starlight"] .kpis .primary-kpi strong { color: #f8d8b1; }
-[data-theme="starlight"] .panel-heading h2::before {
-  width: 13px; height: 10px; margin-right: 8px; transform: skew(-16deg);
-  color: #c59a76; background: var(--bow-lines);
-}
+
 [data-theme="starlight"] .dot.agy { transform: rotate(45deg); }
 
 /* Flowers. The pale crescent in the original repeats in the inset edge,
@@ -219,11 +210,11 @@
   inset: 0 auto 0 0; width: 49%; z-index: 0;
   border-radius: 0 37% 39% 0 / 0 88% 96% 0;
   border-right: 3px solid #b18470;
-  background: linear-gradient(105deg, #3e192a24, transparent 60%),
-    url("./local-art/flowers.png") 50% 18% / cover no-repeat;
+  --veil: linear-gradient(105deg, #3e192a24, transparent 60%);
+  --position: 50% 18%;
   outline: 1px solid #d6b8a4; outline-offset: 5px;
 }
-[data-theme="flowers"] .top:not([data-view="overview"]) .hero-art { background-position: center, 50% 35%; }
+[data-theme="flowers"] .top:not([data-view="overview"]) .hero-art { --position: 50% 35%; }
 [data-theme="flowers"] .hero-ornament {
   z-index: 0; right: -39px; top: -131px; width: 272px; height: 272px;
   border-radius: 50%; border: 1px solid #b4837042; box-shadow: 0 0 0 9px #d4b09828;
@@ -234,16 +225,7 @@
 }
 [data-theme="flowers"] .top p { color: #634650; }
 [data-theme="flowers"] .brand-art { border-radius: 50%; }
-[data-theme="flowers"] .brand-art::before,
-[data-theme="flowers"] .panel-heading h2::before {
-  content: ""; width: 9px; height: 9px; border-radius: 0 64% 4% 64%; transform: rotate(20deg);
-  background: currentColor;
-}
-[data-theme="flowers"] .brand-art::before {
-  background: transparent; border: 1px solid;
-  box-shadow: -5px 5px 0 -2px currentColor, 5px -5px 0 -2px currentColor;
-}
-[data-theme="flowers"] .panel-heading h2::before { color: #9f5160; margin-right: 10px; }
+
 [data-theme="flowers"] .kpis article.primary-kpi {
   position: relative; isolation: isolate; overflow: hidden; border-color: #8a4d58;
   border-radius: 11px 24px 11px 11px; background: linear-gradient(126deg, #632e40 27%, #854759);
@@ -279,11 +261,11 @@
   [data-theme="starlight"] .top { --art-edge: 42%; --art-slope: 30px; grid-template-columns: minmax(175px, 43%) minmax(0, 1fr); }
   [data-theme="starlight"] .header-actions { gap: 6px; }
   [data-theme="starlight"] .header-actions button { padding-inline: 9px; }
-  [data-theme="starlight"] .hero-art { background-position: center, center, 78% 40%; }
-  [data-theme="starlight"] .top:not([data-view="overview"]) .hero-art { background-position: center, center, 76% 37%; }
+  [data-theme="starlight"] .hero-art { --position: 78% 40%; }
+  [data-theme="starlight"] .top:not([data-view="overview"]) .hero-art { --position: 76% 37%; }
   [data-theme="flowers"] .top { grid-template-columns: minmax(0, 42%) minmax(0, 1fr); }
-  [data-theme="flowers"] .hero-art { width: 43%; background-position: center, 57% 33%; }
-  [data-theme="flowers"] .top:not([data-view="overview"]) .hero-art { background-position: center, 57% 34%; }
+  [data-theme="flowers"] .hero-art { width: 43%; --position: 57% 33%; }
+  [data-theme="flowers"] .top:not([data-view="overview"]) .hero-art { --position: 57% 34%; }
 }
 @media (max-width: 430px) {
   :root:not([data-theme="classic"]) .top { gap: 10px; padding: 17px 13px; }

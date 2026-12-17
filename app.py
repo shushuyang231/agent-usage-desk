@@ -27,6 +27,8 @@ THEME_ART = {
     "garden": "local-art/garden.jpg",
     "daylight": "local-art/daylight.jpg",
     "ribbon": "local-art/ribbon.jpg",
+    "sonata": "local-art/sonata.jpg",
+    "dusk": "local-art/dusk.jpg",
 }
 THEME_PREVIEWS = {theme: f"local-art/previews/{theme}.png" for theme in ("classic", *THEME_ART)}
 ASSETS = {
@@ -34,6 +36,8 @@ ASSETS = {
     "app.css": "text/css; charset=utf-8",
     "themes.css": "text/css; charset=utf-8",
     "illustrations.css": "text/css; charset=utf-8",
+    "details.css": "text/css; charset=utf-8",
+    "ornaments.svg": "image/svg+xml",
     "appearance.css": "text/css; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "icon.png": "image/png",
@@ -103,6 +107,7 @@ def load_theme(preference, themes):
 
 def handler_for(index, prefix, preference):
     themes = ("classic", *(name for name, image in THEME_ART.items() if (UI / image).is_file()))
+    files = " ".join(THEME_ART[t] for t in themes if t in THEME_ART)
     previews = tuple(theme for theme in themes if (UI / THEME_PREVIEWS[theme]).is_file())
     theme_route = prefix + "api/theme/"
     source_route = prefix + "api/source/"
@@ -149,6 +154,8 @@ def handler_for(index, prefix, preference):
                             b'data-theme="classic"', f'data-theme="{theme}"'.encode("ascii"), 1,
                         ).replace(
                             b'data-themes="classic"', f'data-themes="{" ".join(themes)}"'.encode("ascii"), 1,
+                        ).replace(
+                            b'data-art-files=""', f'data-art-files="{files}"'.encode("ascii"), 1,
                         ).replace(
                             b'data-theme-previews=""', f'data-theme-previews="{" ".join(previews)}"'.encode("ascii"), 1,
                         )

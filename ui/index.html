@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="classic" data-themes="classic" data-theme-previews="">
+<html lang="zh-CN" data-theme="classic" data-themes="classic" data-art-files="" data-theme-previews="">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,13 +10,14 @@
   <link rel="stylesheet" href="./themes.css">
   <link rel="stylesheet" href="./illustrations.css">
   <link rel="stylesheet" href="./appearance.css">
+  <link rel="stylesheet" href="./details.css">
   <script src="./app.js" defer></script>
 </head>
 <body>
   <aside class="sidebar">
     <div class="brand">
       <img src="./icon.png" width="36" height="36" alt="">
-      <span class="brand-art" aria-hidden="true"></span>
+      <span class="brand-art" aria-hidden="true"><svg class="engraving seal" aria-hidden="true" focusable="false"><use data-art="mark"/></svg></span>
       <div><strong>Agent Usage</strong><small>DESK</small></div>
     </div>
     <nav aria-label="数据视图">
@@ -25,6 +26,7 @@
       <button class="nav-item" data-tab="projects"><span class="glyph" aria-hidden="true">&#xE8B7;</span>项目</button>
       <button class="nav-item" data-tab="sessions"><span class="glyph" aria-hidden="true">&#xE8BD;</span>会话</button>
     </nav>
+    <div class="side-scene" aria-hidden="true"><svg class="engraving vignette" aria-hidden="true" focusable="false"><use data-art="scene"/></svg></div>
     <div class="sidebar-bottom">
       <button id="appearance" class="appearance" type="button" aria-haspopup="dialog" aria-controls="theme-dialog" hidden>
         <span class="glyph" aria-hidden="true">&#xE790;</span><span class="appearance-label">界面主题</span>
@@ -44,6 +46,7 @@
     <header class="top" id="view-hero" data-view="overview">
       <div class="hero-art" aria-hidden="true"></div>
       <div class="hero-ornament" aria-hidden="true"></div>
+      <svg class="engraving flourish" aria-hidden="true" focusable="false"><use data-art="flourish"/></svg>
       <div class="hero-copy"><h1 id="view-title">用量总览</h1><p id="as-of" role="status">正在读取本机数据…</p></div>
       <div class="header-actions">
         <button id="clear" class="quiet" type="button">重置筛选</button>
@@ -69,16 +72,18 @@
       </select>
       <label class="select-field custom-date" hidden><span>起日</span><input type="date" id="from"></label>
       <label class="select-field custom-date" hidden><span>止日</span><input type="date" id="to"></label>
-      <label class="select-field"><span>模型</span><select id="model-filter"><option value="">全部模型</option></select></label>
-      <label class="select-field"><span>项目</span><select id="project-filter"><option value="">全部项目</option></select></label>
+      <div class="dimension-fields">
+        <label class="select-field"><span>模型</span><select id="model-filter"><option value="">全部模型</option></select></label>
+        <label class="select-field"><span>项目</span><select id="project-filter"><option value="">全部项目</option></select></label>
+      </div>
       <button id="session-filter" class="quiet" hidden></button>
       <div class="range-options" id="range-options" role="group" aria-label="日期范围" hidden></div>
     </section>
     <section class="kpis" aria-label="关键指标">
-      <article class="primary-kpi"><span>总 Token</span><strong id="total-tokens">—</strong><small id="tokens-info"></small></article>
-      <article><span>API 估算 <b>USD</b></span><strong><button id="total-cost" class="cost-link" type="button" aria-haspopup="dialog" aria-controls="cost-dialog" disabled>—</button></strong><small id="coverage"></small></article>
-      <article><span>缓存读取占比</span><strong id="cache-rate">—</strong><small id="cache-info"></small></article>
-      <article><span>活跃会话</span><strong id="sessions-count">—</strong><small id="days-count"></small></article>
+      <article class="primary-kpi"><svg class="engraving insignia" aria-hidden="true" focusable="false"><use data-art="mark"/></svg><span>总 Token</span><strong id="total-tokens">—</strong><small id="tokens-info"></small></article>
+      <article><span><svg class="metric-symbol" aria-hidden="true"><use href="./ornaments.svg#price"/></svg>API 估算 <b>USD</b></span><strong><button id="total-cost" class="cost-link" type="button" aria-haspopup="dialog" aria-controls="cost-dialog" disabled>—</button></strong><small id="coverage"></small></article>
+      <article><span><svg class="metric-symbol" aria-hidden="true"><use href="./ornaments.svg#cache"/></svg>缓存读取占比</span><strong id="cache-rate">—</strong><small id="cache-info"></small></article>
+      <article><span><svg class="metric-symbol" aria-hidden="true"><use href="./ornaments.svg#sessions"/></svg>活跃会话</span><strong id="sessions-count">—</strong><small id="days-count"></small></article>
     </section>
     <section class="overview-grid" id="overview-grid">
       <article class="panel trend">
@@ -181,10 +186,11 @@
       <button type="button" data-theme-choice="garden"><span class="theme-sample" aria-hidden="true"></span><span class="theme-name">花窗</span></button>
       <button type="button" data-theme-choice="daylight"><span class="theme-sample" aria-hidden="true"></span><span class="theme-name">晴巷</span></button>
       <button type="button" data-theme-choice="ribbon"><span class="theme-sample" aria-hidden="true"></span><span class="theme-name">风绫</span></button>
+      <button type="button" data-theme-choice="sonata"><span class="theme-sample" aria-hidden="true"></span><span class="theme-name">蝶听</span></button>
+      <button type="button" data-theme-choice="dusk"><span class="theme-sample" aria-hidden="true"></span><span class="theme-name">暮葵</span></button>
     </div>
     <footer class="art-credit" aria-label="插画版权说明">
-      <p>插画主题的立绘与图像 © 成都水月雨科技有限公司 版权所有</p>
-      <p>已获授权用于非商业用途。</p>
+      <p>星弦、花月、花窗、晴巷、风绫、蝶听、暮葵的立绘与图像 © 成都水月雨科技有限公司（MOONDROP）版权所有，已获授权用于非商业用途。</p>
     </footer>
   </dialog>
 </body>

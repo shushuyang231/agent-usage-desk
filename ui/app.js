@@ -466,6 +466,7 @@ function drawChart() {
   const shownLabels = Math.max(2, Math.min(series.length, Math.floor(span / 76)));
   const labeled = new Set(Array.from({ length: shownLabels }, (_, i) => Math.round(i * (series.length - 1) / (shownLabels - 1))));
   const barWidth = Math.min(26, stride * .72);
+  const cap = Number(getComputedStyle(root).getPropertyValue("--bar-radius")) || 3;
   ctx.textAlign = "center";
   for (let i = 0; i < series.length; i++) {
     const x = left + (i + .5) * stride;
@@ -476,7 +477,7 @@ function drawChart() {
       const value = point[field];
       ctx.fillStyle = chartColors[id];
       const barHeight = Math.max(1, y(sum) - y(sum + value));
-      const radius = index === visibleSeries.length - 1 ? Math.min(3, barWidth / 2, barHeight / 2) : 0;
+      const radius = index === visibleSeries.length - 1 ? Math.min(cap, barWidth / 2, barHeight / 2) : 0;
       ctx.beginPath();
       ctx.roundRect(x - barWidth / 2, y(sum) - barHeight, barWidth, barHeight, [radius, radius, 0, 0]);
       ctx.fill();
@@ -669,8 +670,79 @@ for (const button of themeDialog.querySelectorAll("[data-theme-choice]")) {
   sample.append(image);
 }
 
+// Keep the same emblem on the sidebar, the total and the section headings.
+for (const heading of document.querySelectorAll(".panel-heading h2")) {
+  // Render outside the title text, which is updated when the metric or tab changes.
+  const stamp = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  stamp.setAttribute("class", "engraving section-mark");
+  stamp.setAttribute("aria-hidden", "true");
+  const symbol = document.createElementNS(stamp.namespaceURI, "use");
+  symbol.dataset.art = "mark";
+  stamp.append(symbol);
+  heading.before(stamp);
+}
+
+// Downsample the original once at monitor resolution, before CSS selects the
+// visible part. This keeps the headphone mesh and printed borders from aliasing.
+const artwork = document.querySelector(".hero-art");
+const sourcesByTheme = new Map(root.dataset.artFiles.split(" ").filter(Boolean).map(file =>
+  [file.split("/").pop().split(".")[0], file]));
+let portrait, resizeTimer, renderId = 0;
+async function fitIllustration() {
+  const image = portrait;
+  if (!image?.naturalWidth || !artwork.clientWidth) return;
+  const id = ++renderId;
+  const scale = Math.min(1, devicePixelRatio * Math.max(
+    artwork.clientWidth / image.naturalWidth, artwork.clientHeight / image.naturalHeight));
+  try {
+    const bitmap = await createImageBitmap(image, {
+      resizeWidth: Math.round(image.naturalWidth * scale),
+      resizeHeight: Math.round(image.naturalHeight * scale), resizeQuality: "high"
+    });
+    if (portrait !== image || renderId !== id) { bitmap.close(); return; }
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("bitmaprenderer").transferFromImageBitmap(bitmap);
+    artwork.replaceChildren(canvas);
+  } catch {
+    if (portrait === image && id === renderId) artwork.replaceChildren(image);
+  }
+}
+function showIllustration(theme) {
+  const path = sourcesByTheme.get(theme);
+  artwork.replaceChildren();
+  portrait = null;
+  if (!path) return;
+  const image = new Image();
+  image.alt = "";
+  portrait = image;
+  image.onload = () => {
+    if (portrait !== image) return;
+    clearTimeout(resizeTimer);
+    fitIllustration();
+  };
+  image.src = "./" + path;
+  artwork.append(image);
+}
+function scheduleIllustration() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(fitIllustration, 140);
+}
+new ResizeObserver(scheduleIllustration).observe(artwork);
+
 function applyAppearance(theme) {
   root.dataset.theme = theme;
+  showIllustration(theme);
+  for (const part of document.querySelectorAll("[data-art]")) {
+    const landscape = theme === "dusk" && part.closest(".insignia");
+    const role = landscape ? "flourish" : part.dataset.art;
+    if (theme === "classic" || (role === "flourish" && !["sonata", "dusk", "flowers", "ribbon"].includes(theme))) {
+      part.removeAttribute("href");
+    } else {
+      part.setAttribute("href", "./ornaments.svg#" + theme + "-" + role);
+    }
+  }
   const name = themeChoices.get(theme).querySelector(".theme-name").textContent;
   $("appearance-current").textContent = name;
   themePicker.setAttribute("aria-label", "界面主题，当前：" + name);
@@ -688,7 +760,7 @@ applyAppearance(root.dataset.theme);
 let themeSave = Promise.resolve();
 themePicker.addEventListener("click", () => {
   themeDialog.showModal();
-  themeChoices.get(root.dataset.theme).focus({ preventScroll: true });
+  themeChoices.get(root.dataset.theme).focus();
 });
 themeDialog.addEventListener("close", () => themePicker.focus({ preventScroll: true }));
 for (const [theme, button] of themeChoices) {
@@ -985,6 +1057,7 @@ new ResizeObserver(() => drawChart()).observe($("chart"));
 function watchPixelDensity() {
   matchMedia("(resolution: " + window.devicePixelRatio + "dppx)").addEventListener("change", () => {
     drawChart();
+    scheduleIllustration();
     watchPixelDensity();
   }, { once: true });
 }

@@ -138,6 +138,12 @@ internal sealed class DeskWindow : Form
                     case "\"theme:ribbon\"":
                         SetCaption(Color.FromArgb(61, 52, 75), Color.FromArgb(248, 239, 249));
                         break;
+                    case "\"theme:sonata\"":
+                        SetCaption(Color.FromArgb(33, 63, 65), Color.FromArgb(255, 247, 220));
+                        break;
+                    case "\"theme:dusk\"":
+                        SetCaption(Color.FromArgb(42, 29, 29), Color.FromArgb(252, 235, 210));
+                        break;
                     case "\"theme:classic\"":
                         SetCaption(Color.Empty, Color.Empty);
                         break;

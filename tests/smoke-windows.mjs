@@ -225,9 +225,23 @@ try {
 
   if (await run("!document.querySelector('#appearance').hidden")) {
     await click("#appearance");
-    assert.equal(await run("document.querySelectorAll('[data-theme-choice]').length"), 6);
-    await click("[data-theme-choice=flowers]");
-    assert.equal(await run("document.documentElement.dataset.theme"), "flowers");
+    const themes = await run("document.documentElement.dataset.themes.split(' ')");
+    const names = await run("document.documentElement.dataset.themePreviews.split(' ').filter(Boolean)");
+    if (names.length) {
+      await waitFor(() => run("Array.from(document.querySelectorAll('.theme-sample img')).every(img=>img.naturalWidth>0)"), "Preview missing");
+    }
+    assert.equal(await run("document.querySelectorAll('[data-theme-choice]').length"), themes.length);
+    for (const id of themes) {
+      await click("[data-theme-choice=" + id + "]");
+      assert.equal(await run("document.documentElement.dataset.theme"), id);
+      if (id !== "classic") {
+        await waitFor(() => run("!!document.querySelector('.hero-art canvas, .hero-art img')"), "Missing artwork for " + id);
+        await waitFor(() => run("document.querySelector('.seal use').getBBox().width > 0"), "Missing emblem for " + id);
+      }
+      await click("#appearance");
+    }
+    await click(themes.includes("flowers") ? "[data-theme-choice=flowers]" : "[data-theme-choice=classic]");
+    assert.equal(await run("document.documentElement.dataset.theme"), themes.includes("flowers") ? "flowers" : "classic");
   }
   await click("#price-settings");
   await waitFor(() => run("document.querySelector('#price-model').options.length > 1"), "Price catalog missing");

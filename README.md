@@ -14,6 +14,13 @@ Agent Usage Desk 从兼容的本地会话记录统计 token，按模型、项目
 
 需要 Windows 10 / 11 x64、.NET Framework 4.8 或更新的 4.x 版本，以及 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。这个版本采用便携单文件分发，当前没有数字签名。日常打开和刷新无需登录或提供 API Key。升级时先关闭旧版窗口，再打开新版。索引重建期间仍可查看上次已保存的报表。
 
+## v0.7.3 更新
+
+- **蝶听**用青绿与浅金搭配，耳机网纹、蝶翼和花叶贯穿总览与侧栏。
+- **暮葵**用夜棕、铜金和暖白搭配落日山线与向日葵线稿，图表使用陶红、松绿、琥珀和灰紫。
+- 为原有插画主题补绘侧栏线稿和章节图标，统一 Windows 标题栏、数据卡片、图例与筛选控件。插画按窗口尺寸与显示缩放比例渲染。
+- 主题选择面板展示八套界面的实际预览。窄窗口下，模型与项目筛选并排显示。
+
 ## v0.7.1 更新
 
 - **补齐 Claude Fable 5.2 与 5.1 的单价。** 按 [Anthropic 标准费率](https://platform.claude.com/docs/en/about-claude/pricing) 估算，缓存写入采用 5 分钟费率。使用 v0.7.0 也可以在 **管理单价 → 立即检查更新** 获取第 2 版价格表，补算历史记录。
@@ -74,7 +81,7 @@ Agent Usage Desk 从兼容的本地会话记录统计 token，按模型、项目
 
 ## 界面主题
 
-发行版内置六套主题。点击侧栏的 **界面主题** 可以预览和切换。
+v0.7.3 Windows 便携版内置经典主题和七套插画主题。点击侧栏的 **界面主题** 可以预览和切换。
 
 ![主题选择面板，缩略图使用演示数据](docs/theme-gallery.png)
 
@@ -123,7 +130,7 @@ $env:Path = "$(Resolve-Path '.venv\Scripts');$env:Path"
 
 脚本下载固定版本的官方 WebView2 SDK，使用 Windows 自带的 .NET Framework 编译器编译 WinForms 窗口，再用 PyInstaller 生成 `dist\` 下的便携 EXE。构建需要联网下载依赖。已有 SDK 包时可通过 `-WebViewPackage` 指定本地文件。
 
-使用仓库源码直接构建时可运行经典主题。插画主题读取 Git 忽略目录 `ui/local-art/` 下的授权素材，文件名为 `starlight.png`、`flowers.png`、`garden.jpg`、`daylight.jpg` 和 `ribbon.jpg`，界面缩略图位于该目录的 `previews/` 子目录。
+使用仓库源码直接构建时可运行经典主题。插画主题读取 Git 忽略目录 `ui/local-art/` 下的授权素材，文件名为 `starlight.png`、`flowers.png`、`garden.jpg`、`daylight.jpg`、`ribbon.jpg`、`sonata.jpg` 和 `dusk.jpg`。界面缩略图位于该目录的 `previews/` 子目录。
 
 运行 `python -m unittest discover -s tests -v` 可检查读取、计价和索引升级。Windows 上可用 Node.js 24 运行 `node tests/smoke-windows.mjs <EXE 路径>` 验证便携包。可在 PowerShell 中用 `Get-FileHash -Algorithm SHA256 <EXE 路径>` 对照同一次发行或构建的 `SHA256SUMS.txt`。
 
@@ -140,6 +147,6 @@ Antigravity 适配器参考了 [ccusage](https://github.com/ryoppippi/ccusage) v
 
 ## 插画版权与非商业授权
 
-星弦、花月、花窗、晴巷和风绫五套主题所用的立绘与图像，**© 成都水月雨科技有限公司（MOONDROP／水月雨）版权所有**。
+星弦、花月、花窗、晴巷、风绫、蝶听和暮葵七套主题所用的立绘与图像，**© 成都水月雨科技有限公司（MOONDROP／水月雨）版权所有**。
 
 本项目已获授权将上述立绘与图像用于非商业用途。版权与授权说明也显示在应用主题选择面板底部。
