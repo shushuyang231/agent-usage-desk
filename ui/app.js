@@ -7,8 +7,8 @@ const TAB = {
   projects: ["项目用量", "项目明细", "项目"],
   sessions: ["会话用量", "会话明细", "会话"],
 };
-const SOURCES = { codex: "Codex", agy: "Antigravity", claude: "Claude Code", dsh: "DeepSeek Harness" };
-const OPTIONAL_SOURCES = ["claude", "dsh"];
+const SOURCES = { codex: "Codex", agy: "Antigravity", claude: "Claude Code", dsh: "DeepSeek Harness", opencode: "OpenCode" };
+const OPTIONAL_SOURCES = ["claude", "dsh", "opencode"];
 const root = document.documentElement;
 const chartColors = {};
 const CHART_TYPE = '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif';
@@ -93,7 +93,9 @@ function visibleSources() {
 function sourceRows() {
   const visible = visibleSources();
   return (state.snapshot?.rows || []).filter((row) => visible.includes(row[source])
-    && (state.source === "all" || row[source] === state.source));
+    && (state.source === "all" || row[source] === state.source)
+    && (state.source !== "agy" || !$("agy-client").value ||
+        state.snapshot.agyClients?.[row[session]] === $("agy-client").value));
 }
 
 function syncFilters() {
@@ -105,6 +107,7 @@ function syncFilters() {
   for (const button of document.querySelectorAll("[data-source]")) {
     button.hidden = button.dataset.source !== "all" && !visible.includes(button.dataset.source);
   }
+  $("agy-picker").hidden = state.source !== "agy";
   const isCustom = $("range").value === "custom";
   for (const label of document.querySelectorAll(".custom-date")) label.hidden = !isCustom;
   $("range-label").textContent = $("range").selectedOptions[0].text;
@@ -286,6 +289,15 @@ function sourceHealth(id) {
     row.append(time);
   }
   const warnings = [];
+  if (id === "agy") {
+    const clients = Object.values(state.snapshot?.agyClients || {});
+    const cli = clients.filter(c => c === "cli").length;
+    if (cli) row.append(element("span", "含 CLI 会话 " + cli + " 个 · 点击顶部 Antigravity 筛选", "health-meta"));
+    else if (state.source === "agy" && $("agy-client").value === "cli")
+      warnings.push("未找到可读的 CLI 用量，请检查 antigravity-cli/conversations/*.db");
+  }
+  if (id === "codex" && state.snapshot?.history?.sessions.length)
+    row.append(element("span", "本机存档 " + state.snapshot.history.sessions.length + " 个会话", "health-meta"));
   if (scan.errors) warnings.push(scan.errors + " 个文件读取失败");
   if (scan.retained) warnings.push(scan.retained + " 个文件沿用旧结果");
   if (warnings.length) row.append(element("span", warnings.join(" · "), "health-warning"));
@@ -304,7 +316,11 @@ function renderNotice(totals, start, end, missingModels) {
     const extra = names.length > 3 ? " 等 " + names.length + " 个模型" : "";
     messages.push(compact(totals.unpriced) + " tokens 缺少单价（" + names.slice(0, 3).join("、") + extra + "）。费用只汇总已定价部分。");
   }
-  if (totals.approximate) messages.push(compact(totals.approximate) + " tokens 的日期使用会话或文件时间。");
+  const gaps = state.report.rows.filter(r => r[model] === state.snapshot?.gapModel)
+    .reduce((n, r) => n + amount(r), 0);
+  if (gaps) messages.push("其中 " + formatInteger(gaps) + " Token 为 Codex 累计差额，归在发现日，模型、实际日期与费率无法确定。");
+  if (totals.approximate > gaps) messages.push(compact(totals.approximate - gaps) + " tokens 的日期使用会话或文件时间。");
+  if (missingModels.has("codex-auto-review")) messages.push("ChatGPT 登录的自动安全审查免费。无法从日志确认登录方式，确认后可在管理单价中设为 0。");
   const notice = $("notice");
   notice.textContent = messages.join(" ");
   notice.title = names.length > 3 ? names.join("、") : "";
@@ -362,8 +378,11 @@ function renderTable() {
       render();
     });
     const subtitle = [...item.sources].map((id) => SOURCES[id]).join(" · ");
+    const archived = state.snapshot?.history?.sessions.includes(item.id);
+    const client = {cli:"CLI",desktop:"桌面 / IDE",acp:"ACP"}[state.snapshot?.agyClients?.[item.id]];
+    const sessionSource = archived ? subtitle + " · 本机存档" : client ? subtitle + " · " + client : subtitle;
     const description = state.tab === "sessions"
-      ? [subtitle, [...item.projects].map(projectName).join(" / "), [...item.models].join(" / ")].join(" · ")
+      ? [sessionSource, [...item.projects].map(projectName).join(" / "), [...item.models].join(" / ")].join(" · ")
       : subtitle;
     const note = element("small", description, "entity-note");
     note.title = description;
@@ -540,6 +559,12 @@ function rateGroup(group, sources) {
   const subtitle = [SOURCES[group.source]];
   if (plan.model && plan.recordedModel !== name) subtitle.push("记录模型 " + plan.recordedModel);
   if (plan.custom) subtitle.push("含自定义单价");
+  if (plan.factor != null && plan.factor !== 1) subtitle.push("含 " + plan.factor + "× 倍率");
+  if (plan.standard) {
+    const known = plan.standard.every((rate, i) => rate !== null || !amounts[i]);
+    const original = plan.standard.reduce((v, rate, i) => v + amounts[i] * (rate ?? 0), 0) / 1e6;
+    subtitle.push(known ? "标准价 " + detailedUSD.format(original) : "标准价不完整");
+  }
   if (plan.threshold) subtitle.push(plan.longContext ? "长上下文" : "标准上下文");
   text.append(element("small", subtitle.join(" · ")));
   const value = element("span", "", "rate-value");
@@ -595,7 +620,7 @@ function openCost(opener, item) {
   $("cost-priced").textContent = formatInteger(scope.tokens - scope.unpriced);
   $("cost-unpriced").textContent = formatInteger(scope.unpriced);
   $("cost-note").textContent = pricing
-    ? "小计 = Token × 单价 ÷ 1,000,000。自定义单价优先，价格表更新于 " + pricing.checkedAt + "。"
+    ? "小计 = Token × 单价 ÷ 1,000,000。所列单价已计入适用倍率，自定义单价优先，价格表更新于 " + pricing.checkedAt + "。"
     : "当前显示上次保存的报表。索引重建完成后，即可查看模型、单价和计费项。";
   const groups = pricing ? costGroups(selected, pricing.plans).map((group) => rateGroup(group, pricing.sources)) : [];
   if (groups.length) groups[0].open = true;
@@ -778,6 +803,7 @@ function status(progress) {
   const previousError = state.progress.error;
   state.progress = progress;
   state.running = !!progress.running;
+  if (sourceDialog.open) showHistory();
   $("refresh").disabled = state.running || state.closed;
   $("quit").disabled = state.running || state.closed;
   const counts = progress.total ? " " + progress.done + " / " + progress.total + " 个文件" : "";
@@ -835,6 +861,9 @@ function showPriceFields() {
   $("price-tier").textContent = rule?.threshold
     ? "单次输入超过 " + formatInteger(rule.threshold) + " 时，默认单价依次为 " + rule.long.map(x => x ?? "—").join(" / ") + "。"
     : "";
+  if (key === "codex-auto-review") {
+    $("price-tier").textContent = "使用 ChatGPT 登录时，自动安全审查免费。确认全部记录都适用后，可将四项单价填 0 保存。";
+  }
   $("price-reset").disabled = !overrides;
 }
 
@@ -853,7 +882,7 @@ function showPrices(info, selected) {
     const group = element("optgroup");
     group.label = label;
     for (const key of names) {
-      if (!key || seen.has(key)) continue;
+      if (!key || key === state.snapshot?.gapModel?.toLowerCase().replaceAll(" ", "-") || seen.has(key)) continue;
       seen.add(key);
       group.append(new Option(key, key));
     }
@@ -872,25 +901,52 @@ function showPrices(info, selected) {
   addGroup("其他模型", Object.keys(info.models));
   if (seen.has(selected)) priceModel.value = selected;
   showPriceFields();
+  const previous = $("factor-model").value;
+  const options = [...new Set([...seen, ...Object.keys(info.factors).map(k => k.slice(k.indexOf("/") + 1))])];
+  $("factor-model").replaceChildren(new Option("全部模型", "*"), ...options.filter(k => k !== "*").map(k=>new Option(k,k)));
+  if (options.includes(previous)) $("factor-model").value = previous;
+  showFactor();
 }
+
+function factorKey() {
+  return $("factor-source").value + "/" + $("factor-model").value;
+}
+function showFactor() {
+  const id = $("factor-source").value;
+  const saved = priceInfo.factors;
+  $("factor-value").value = saved[factorKey()] ?? "";
+  $("factor-value").placeholder = "默认 " + ($("factor-model").value === "*" ? 1 : saved[id+"/*"] ?? 1);
+  $("factor-list").textContent = Object.entries(saved).map(([key, value]) => {
+    const i=key.indexOf("/"), name=key.slice(i+1);
+    return SOURCES[key.slice(0,i)] + " · " + (name==="*"?"全部":name) + " × " + value;
+  }).join("　");
+}
+for (const [key, label] of Object.entries(SOURCES)) $("factor-source").add(new Option(label,key));
+$("factor-source").onchange = $("factor-model").onchange = showFactor;
+$("factor-form").onsubmit = event => {
+  event.preventDefault();
+  const input = $("factor-value");
+  editPrices("factor", {key:factorKey(),factor:input.value === "" ? null : input.valueAsNumber});
+};
 
 async function editPrices(action, data) {
   if (pricingBusy) return;
   pricingBusy = true;
-  const controls = [...priceDialog.querySelectorAll("input, select, button:not([type=submit]), #price-save")];
+  const controls = [...priceDialog.querySelectorAll("input, select, button:not([type=submit]), #price-save, #factor-save")];
   const message = $("price-message");
   const checking = action === "check";
+  const changing = action === "model" || action === "factor";
   const selected = priceModel.value;
   const draft = priceFields.map(x => x.value);
   controls.forEach(x => x.disabled = true);
-  message.textContent = checking ? "正在检查 GitHub 价格表…" : action === "model" ? "正在重算历史费用…" : "";
+  message.textContent = checking ? "正在检查 GitHub 价格表…" : changing ? "正在重算历史费用…" : "";
   try {
     const info = await request(checking ? "prices/check" : "prices", action === "load" ? "GET" : "POST", data);
-    if (action === "model" || info.result === "updated") await loadData();
+    if (changing || info.result === "updated") await loadData();
     showPrices(info, selected);
-    if ((checking || action === "auto") && selected === priceModel.value)
+    if ((checking || action === "auto" || action === "factor") && selected === priceModel.value)
       priceFields.forEach((field, i) => field.value = draft[i]);
-    if (action === "model") message.textContent = state.snapshot?.pricing?.legacy
+    if (changing) message.textContent = state.snapshot?.pricing?.legacy
       ? "已保存。索引重建完成后生效。" : "已重算历史费用。";
     else if (checking) message.textContent = ({
       updated: "价格表已更新，已重算历史费用。", current: "已是最新价格表。",
@@ -955,6 +1011,42 @@ rangeMenu.addEventListener("keydown", (event) => {
 let sourceSave = Promise.resolve();
 const sourceDialog = $("source-dialog");
 const sourceControls = {};
+let historyBusy=false;
+function showHistory() {
+  const hist=state.snapshot?.history;
+  const count=hist?.sessions.length || 0;
+  $("history-keep").checked = !!hist?.keep;
+  $("history-count").textContent = "已存档 " + count + " 个会话";
+  $("history-import").hidden = !hist?.canImport;
+  $("history-clear").disabled = !count;
+  $("history-import").disabled = !hist?.keep;
+  for (const control of $("history-settings").querySelectorAll("input,button")) {
+    if (!["history-clear","history-import"].includes(control.id)) control.disabled=false;
+    if (!hist || state.running || historyBusy) control.disabled=true;
+  }
+}
+async function historyAction(action) {
+  if (historyBusy) return;
+  historyBusy=true;
+  showHistory();
+  try {
+    await request("history/"+action,"POST");
+    await loadData();
+    $("source-save-status").textContent = "历史设置已更新，存档 " + state.snapshot.history.sessions.length + " 个会话。";
+  } catch {
+    $("source-save-status").textContent = "操作失败，请等待扫描结束或检查正式版索引。";
+  } finally {
+    historyBusy=false;
+    $("history-confirm").hidden=true;
+    showHistory();
+  }
+}
+$("history-keep").onchange=()=>historyAction($("history-keep").checked?"on":"off");
+$("history-import").onclick=()=>historyAction("import");
+$("history-clear").onclick=()=>{ $("history-confirm").hidden=false; };
+$("history-cancel").onclick=()=>{ $("history-confirm").hidden=true; };
+$("history-delete").onclick=()=>historyAction("clear");
+$("agy-client").onchange=()=>{state.page=0;state.session="";render();};
 for (const id of OPTIONAL_SOURCES) {
   const label = element("label", "", "select-field");
   const select = element("select");
@@ -981,6 +1073,8 @@ for (const id of OPTIONAL_SOURCES) {
 $("source-settings").addEventListener("click", () => {
   for (const [id, select] of Object.entries(sourceControls)) select.value = state.sourcePreferences[id] || "auto";
   $("source-save-status").textContent = "";
+  $("history-confirm").hidden = true;
+  showHistory();
   sourceDialog.showModal();
 });
 
@@ -988,7 +1082,7 @@ for (const button of document.querySelectorAll("[data-source], [data-tab], [data
   button.addEventListener("click", () => {
     const type = Object.keys(button.dataset)[0];
     state[type] = button.dataset[type];
-    if (type === "source") state.session = "";
+    if (type === "source") { state.session = ""; $("agy-client").value=""; }
     if (type === "tab") $("search").value = "";
     state.page = 0;
     render();
@@ -1000,7 +1094,7 @@ for (const control of ["range", "from", "to", "model-filter", "project-filter"])
 $("search").addEventListener("input", () => { state.page = 0; renderTable(); });
 $("session-filter").addEventListener("click", () => { state.session = ""; render(); });
 $("clear").addEventListener("click", () => {
-  state.source = "all"; state.session = ""; state.page = 0;
+  state.source = "all"; state.session = ""; state.page = 0; $("agy-client").value="";
   for (const id of ["model-filter", "project-filter", "search"]) $(id).value = "";
   $("range").value = "30";
   showRangeMenu(false);

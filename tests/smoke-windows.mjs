@@ -77,7 +77,7 @@ try {
 
   const port = await testPort();
   app = spawn(path.resolve(program), ["--offline", "--state", state, "--codex-root", codex, "--gemini-root", path.join(state, "agy"),
-    "--claude-root", path.join(state, "claude"), "--dsh-root", path.join(state, "dsh")], {
+    "--claude-root", path.join(state, "claude"), "--dsh-root", path.join(state, "dsh"), "--opencode-db", path.join(state,"opencode.db")], {
     windowsHide: true, stdio: "ignore", env: {
       ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-background-networking`,
     },
@@ -182,6 +182,13 @@ try {
   await waitFor(() => run("!document.querySelector('[data-source=dsh]').hidden"), "DeepSeek Harness source did not appear");
   await checkPanels(960, 4);
   await checkPanels(560, 4);
+  const showOC = mode => run("const ocSelect = document.querySelectorAll('#source-settings-list select')[2]; ocSelect.value='" + mode + "';ocSelect.dispatchEvent(new Event('change'))");
+  await showOC("show");
+  await waitFor(() => run("!document.querySelector('[data-source=opencode]').hidden"), "OpenCode source did not appear");
+  await checkPanels(1366, 5);
+  await checkPanels(560, 5);
+  await run("ocSelect.value='auto';ocSelect.dispatchEvent(new Event('change'))");
+  await waitFor(() => run("document.querySelector('[data-source=opencode]').hidden"), "OpenCode source did not hide");
   await command("Emulation.clearDeviceMetricsOverride");
   await run(`(() => {
     const selector = document.querySelectorAll('#source-settings-list select')[1];
@@ -268,6 +275,30 @@ try {
   await click("#total-cost");
   assert.equal(await content("#cost-amount"), "$1.1662");
   await closeCost();
+  await click("#source-settings");
+  await click("#history-settings summary");
+  await click("#history-keep");
+  await waitFor(async () => !(await request(new URL("api/data", url))).snapshot.history.keep, "History not disabled");
+  await waitFor(() => run("!document.querySelector('#history-keep').disabled"), "History still busy");
+  await click("#history-keep");
+  await waitFor(async () => (await request(new URL("api/data", url))).snapshot.history.keep, "History not enabled");
+  await click("#source-dialog button[type=submit]");
+  await click("[data-source=agy]");
+  await select("agy-client", "cli");
+  assert.match(await content("#source-composition"), /CLI/);
+  await click("#clear");
+  await click("#price-settings");
+  await waitFor(() => run("!document.querySelector('#factor-save').disabled"), "Factor settings not ready");
+  await click("#factor-settings summary");
+  await run("document.querySelector('#factor-value').value='0.5'");
+  await click("#factor-save");
+  await waitFor(() => run("document.querySelector('#factor-list').textContent.includes('0.5')"), "Multiplier not saved");
+  await click("#price-dialog .cost-header button");
+  await click("#total-cost");
+  assert.equal(await content("#cost-amount"), "$0.5831");
+  assert.match(await content("#cost-rates"), /标准价/);
+  await closeCost();
+
   if (screenshot) {
     await click("[data-tab=overview]");
     await click("#price-settings");
@@ -277,6 +308,42 @@ try {
     await writeFile(screenshot, Buffer.from(data, "base64"));
     await click("#price-dialog .cost-header button");
   }
+
+  // Add synthetic DBs to the isolated test tree while the packed app is running.
+  const fixture = spawnSync("python", ["-B", "-c", [
+    "import sys, sqlite3",
+    "from pathlib import Path",
+    "sys.path.insert(0, 'tests')",
+    "from test_sources074 import antigravity_db, opencode_fixture",
+    "root=Path(sys.argv[1])",
+    "path=antigravity_db(root/'agy')",
+    "target=root/'agy'/'antigravity-cli'/'conversations'/path.name",
+    "target.parent.mkdir(parents=True)",
+    "path.rename(target)",
+    "db=sqlite3.connect(root/'opencode.db')",
+    "opencode_fixture(db)",
+    "db.close()",
+  ].join("\n"), state], {windowsHide:true});
+  assert.equal(fixture.status, 0, fixture.stderr?.toString());
+  await rm(path.join(sessions, "rollout-usage-fixture.jsonl"));
+  await click("#refresh");
+  await waitFor(() => run("!document.querySelector('[data-source=opencode]').hidden"), "OpenCode not detected");
+  await click("#clear");
+  await select("range","all");
+  await click("[data-source=opencode]");
+  assert.match(await content("#tokens-info"), /403,756/);
+  await click("[data-tab=sessions]");
+  assert.match(await content("#table-body"), /Indexed title/);
+  await click("[data-source=agy]");
+  await select("agy-client","cli");
+  assert.match(await content("#tokens-info"), /1,150/);
+  await click("[data-source=codex]");
+  assert.match(await content("#table-body"), /本机存档/);
+  await click("#source-settings");
+  await click("#history-clear");
+  await click("#history-delete");
+  await waitFor(() => run("document.querySelector('#total-tokens').textContent==='0'"), "Archive not cleared");
+  await click("#source-dialog button[type=submit]");
 
   await run("setTimeout(() => document.querySelector('#quit').click(), 100)");
   await waitFor(() => app.exitCode === 0, "Packaged app did not shut down cleanly");

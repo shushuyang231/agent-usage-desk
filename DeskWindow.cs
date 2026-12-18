@@ -65,7 +65,7 @@ internal sealed class DeskWindow : Form
     {
         dashboard = address;
         profile = profilePath;
-        Text = "Agent Usage Desk";
+        Text = "Agent Usage Desk · 0.7.4 Beta 1";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new SizeF(96F, 96F);

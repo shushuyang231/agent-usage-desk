@@ -47,6 +47,14 @@ def valid_name(name):
     return isinstance(name, str) and re.fullmatch(r"[\w.()/:-]{1,100}", name) and name == base_model(name)
 
 
+def valid_factor(key, value):
+    if not isinstance(key, str):
+        return False
+    source, _, model = key.partition("/")
+    return (source in ("codex", "agy", "claude", "dsh", "opencode") and
+            (model == "*" or valid_name(model)) and type(value) in (int, float) and 0 <= value <= 1000)
+
+
 class PriceStore:
     def __init__(self, root, offline=False):
         self.settings = Path(root) / "price-settings.json"
@@ -56,6 +64,7 @@ class PriceStore:
         self.offline = offline
         self.catalog = BUILTIN
         self.custom = {}
+        self.factors = {}
         self.auto = True
         self.last = 0
         self.failed = False
@@ -71,6 +80,8 @@ class PriceStore:
             self.failed = config.get("failed") is True
             if type(config["last"]) is int and 0 <= config["last"] <= time.time():
                 self.last = config["last"]
+            if isinstance(config.get("factors"), dict):
+                self.factors = {k: v for k, v in config["factors"].items() if valid_factor(k, v)}
             if isinstance(config["custom"], dict):
                 self.custom = {k: v for k, v in config["custom"].items() if valid_name(k) and valid_rates(v)}
         except FileNotFoundError:
@@ -83,21 +94,38 @@ class PriceStore:
         with self.lock:
             return self.catalog, self.custom
 
+    def billing(self):
+        with self.lock:
+            return self.catalog, self.custom, self.factors
+
     def info(self):
         with self.lock:
             return {"auto": self.auto, "offline": self.offline, "last": self.last,
-                    "failed": self.failed, "custom": self.custom, "updated": self.catalog["updated"],
+                    "failed": self.failed, "custom": self.custom, "factors": self.factors, "updated": self.catalog["updated"],
                     "revision": self.catalog["revision"], "cached": self.catalog is not BUILTIN,
                     "models": self.catalog["models"]}
 
-    def persist(self, auto, custom, last, failed):
-        save(self.settings, {"auto": auto, "custom": custom, "last": last, "failed": failed})
+    def persist(self, auto, custom, last, failed, factors=None):
+        factors = self.factors if factors is None else factors
+        save(self.settings, {"auto": auto, "custom": custom, "last": last, "failed": failed, "factors": factors})
+        self.factors = factors
         self.auto, self.custom, self.last, self.failed = auto, custom, last, failed
 
     def configure(self, data):
         with self.lock:
             if not isinstance(data, dict):
                 raise ValueError
+            if set(data) == {"key", "factor"}:
+                key, value = data["key"], data["factor"]
+                if not valid_factor(key, 1 if value is None else value):
+                    raise ValueError
+                factors = self.factors.copy()
+                if value is None:
+                    factors.pop(key, None)
+                else:
+                    factors[key] = value
+                self.persist(self.auto, self.custom, self.last, self.failed, factors)
+                return True
             if set(data) == {"auto"} and type(data["auto"]) is bool:
                 self.persist(data["auto"], self.custom, self.last, self.failed)
                 return False

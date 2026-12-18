@@ -18,7 +18,7 @@
     <div class="brand">
       <img src="./icon.png" width="36" height="36" alt="">
       <span class="brand-art" aria-hidden="true"><svg class="engraving seal" aria-hidden="true" focusable="false"><use data-art="mark"/></svg></span>
-      <div><strong>Agent Usage</strong><small>DESK</small></div>
+      <div><strong>Agent Usage</strong><small>DESK · BETA</small></div>
     </div>
     <nav aria-label="数据视图">
       <button class="nav-item active" data-tab="overview"><span class="glyph" aria-hidden="true">&#xE9D2;</span>总览</button>
@@ -60,7 +60,12 @@
         <button data-source="agy"><i class="dot agy"></i>Antigravity</button>
         <button data-source="claude" hidden><i class="dot claude"></i>Claude Code</button>
         <button data-source="dsh" hidden><i class="dot dsh"></i>DeepSeek Harness</button>
+        <button data-source="opencode" hidden><i class="dot opencode"></i>OpenCode</button>
       </div>
+      <label id="agy-picker" class="select-field" hidden><span>客户端</span><select id="agy-client">
+        <option value="">全部客户端</option><option value="desktop">桌面 / IDE</option>
+        <option value="cli">CLI</option><option value="acp">ACP</option>
+      </select></label>
       <button class="quiet" id="source-settings" type="button" aria-haspopup="dialog">管理来源</button>
       <button class="quiet" id="price-settings" type="button" aria-haspopup="dialog">管理单价</button>
       <button class="quiet" id="range-toggle" type="button" aria-expanded="false" aria-controls="range-options"><span>日期</span><strong id="range-label">最近 30 天</strong><span class="glyph" aria-hidden="true">&#xE70D;</span></button>
@@ -122,7 +127,7 @@
       </table></div>
       <div class="table-foot"><span id="table-count"></span><div><button id="prev" class="quiet">上一页</button><span id="page-number"></span><button id="next" class="quiet">下一页</button></div></div>
     </section>
-    <footer><span>费用按标准 API 或自定义单价估算</span><span id="pricing-checked"></span></footer>
+    <footer><span>费用按标准 API 或自定义单价及适用倍率估算</span><span id="pricing-checked"></span></footer>
   </main>
   <dialog id="price-dialog" class="settings-dialog" aria-labelledby="price-title">
     <form method="dialog" class="cost-header">
@@ -151,6 +156,17 @@
         <button id="price-save" class="solid" type="submit">保存并重算</button>
       </div>
     </form>
+    <details class="extra-settings" id="factor-settings">
+      <summary>中转倍率</summary>
+      <p>倍率用于该来源的所有历史日期，在自定义单价之后计算。指定模型的倍率优先于来源默认值，留空并保存可移除。费用明细可对照标准价。</p>
+      <form id="factor-form">
+        <label class="select-field"><span>来源</span><select id="factor-source"></select></label>
+        <label class="select-field"><span>模型</span><select id="factor-model"></select></label>
+        <label class="select-field"><span>倍率</span><input id="factor-value" type="number" min="0" max="1000" step="any" placeholder="默认 1"></label>
+        <button class="quiet" type="submit" id="factor-save">保存倍率</button>
+      </form>
+      <p id="factor-list"></p>
+    </details>
     <p id="price-message" role="status"></p>
   </dialog>
   <dialog id="source-dialog" class="settings-dialog" aria-labelledby="source-dialog-title">
@@ -159,6 +175,19 @@
       <button class="quiet" type="submit" aria-label="关闭来源设置"><span class="glyph" aria-hidden="true">&#xE711;</span></button>
     </form>
     <div class="source-settings-list" id="source-settings-list"></div>
+    <details class="extra-settings" id="history-settings">
+      <summary>Codex 历史记录</summary>
+      <p id="history-count"></p>
+      <label><input id="history-keep" type="checkbox"> 原日志移除后保留已统计的会话</label>
+      <p>仅在本机保存日期、用量、模型、项目路径与会话标识。关闭后不再新增存档。重现的会话自动替换存档。</p>
+      <button class="quiet" id="history-import" type="button" hidden>从正式版索引补入缺失会话</button>
+      <button class="quiet" id="history-clear" type="button">清除存档</button>
+      <div id="history-confirm" hidden>
+        <p>清除后，缺少原日志的存档将从本版统计中移除。此操作不能撤销，原始日志不受影响。</p>
+        <button class="quiet" id="history-cancel">取消</button>
+        <button class="solid" id="history-delete">确认清除</button>
+      </div>
+    </details>
     <p id="source-save-status" role="status"></p>
   </dialog>
   <dialog id="cost-dialog" aria-labelledby="cost-title" aria-describedby="cost-scope">

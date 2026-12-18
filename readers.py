@@ -35,6 +35,7 @@ class Usage:
     reasoning: int
     approximate_date: bool = False
     recorded_model: str = ""
+    title: str = ""
 
 
 def timestamp(value):
@@ -84,10 +85,18 @@ def discover_codex(root: Path):
                 if not path.is_file():
                     continue
                 key = name.removesuffix(".zst")
+                uuid = UUID.search(key.removesuffix(".jsonl"))
+                if uuid:
+                    key = uuid.group().lower()
                 rank = (archive_rank, path.suffix == ".jsonl", path.stat().st_mtime_ns)
                 if key not in files or rank > files[key][0]:
                     files[key] = (rank, path)
     return [entry[1] for entry in files.values()]
+
+
+def ag_client(path):
+    folder = path.parent.parent.name.lower()
+    return {"antigravity-cli": "cli", "antigravity-acp": "acp"}.get(folder, "desktop")
 
 
 def discover_antigravity(root: Path):
@@ -99,8 +108,8 @@ def discover_antigravity(root: Path):
         for path in directory.iterdir():
             if not path.match("*.db") or not path.is_file():
                 continue
-            stat = path.stat()
-            version = (stat.st_mtime_ns, stat.st_size)
+            size, modified, wal_size, wal_time = db_fingerprint(path)
+            version = (max(modified, wal_time), size + wal_size)
             if path.stem not in files or version > files[path.stem][0]:
                 files[path.stem] = (version, path)
     return [entry[1] for entry in files.values()]
@@ -264,6 +273,18 @@ def codex_event(stamp, model, project, session, counts):
                  cached, written, output, reasoning)
 
 
+GAP_MODEL = "Codex 累计差额"
+
+
+def missing_usage(previous, total, last):
+    # Work on independent counters. Cache reads/writes are contained in input
+    # and reasoning in output. Never interpret a counter reset as usage.
+    inp, read, write, out, reasoning = [n - p - l for n, p, l in zip(total, previous, last)]
+    if min(read, write, inp - read - write, out - reasoning, reasoning) < 0 or not (inp or out):
+        return None
+    return inp, read, write, out, reasoning
+
+
 def read_codex(path):
     model, project = UNKNOWN_MODEL, ""
     basename = path.name.removesuffix(".zst").removesuffix(".jsonl")
@@ -272,6 +293,10 @@ def read_codex(path):
     seen_totals, previous, fork_start = set(), None, None
     pending, markers, accounted = {}, {}, set()
     last_response = None
+    continuous = False
+    interval = []
+    previous_stamp = None
+    previous_valid = False
     with codex_stream(path) as stream:
         for line in stream:
             if not any(marker in line for marker in (
@@ -291,6 +316,7 @@ def read_codex(path):
             if kind == "session_meta":
                 project = local_project(payload.get("cwd")) or project
                 session = str(payload.get("id") or session)[:100]
+                continuous = False
                 if payload.get("forked_from_id"):
                     fork_start = timestamp(payload.get("timestamp")) or timestamp(record.get("timestamp"))
                 continue
@@ -308,6 +334,8 @@ def read_codex(path):
                     continue
                 event = codex_event(stamp, clean_model(payload.get("model")) or model, project, session, counts)
                 last_response = response_id
+                if response_id not in pending:
+                    interval.append(response_id)
                 if response_id in markers:
                     yield event
                     accounted.add(response_id)
@@ -315,6 +343,7 @@ def read_codex(path):
                     pending[response_id] = (event, counts, codex_counts(payload.get("thread_token_usage")))
                 continue
             if kind == "compacted":
+                continuous = False
                 response_id = payload.get("compaction_response_id")
                 if not isinstance(response_id, str) or not response_id or response_id in accounted:
                     continue
@@ -333,6 +362,8 @@ def read_codex(path):
             total = codex_counts(cumulative)
             last = info.get("last_token_usage")
             if cumulative and (total == previous or (stamp, total) in seen_totals):
+                if total != previous:
+                    continuous = False
                 continue
             if not last and not cumulative:
                 continue
@@ -342,8 +373,34 @@ def read_codex(path):
                 counts = tuple(now - old for now, old in zip(total, previous))
             else:
                 counts = total
+            valid = (isinstance(cumulative, dict) and
+                     cumulative.get("total_tokens", total[0] + total[3]) == total[0] + total[3])
+            if (last and valid and previous_valid and previous and continuous and not fork_start and
+                    previous_stamp is not None and stamp >= previous_stamp and
+                    any(previous) and any(counts) and total[0] >= total[1] + total[2] and total[3] >= total[4]):
+                gap = missing_usage(previous, total, counts)
+                if gap:
+                    # Recover only requests confirmed by BOTH the request counters
+                    # and the running total, excluding the current mirrored request.
+                    extra = [rid for rid in interval if rid != last_response and rid in pending]
+                    mirror = pending.get(last_response)
+                    if (extra and mirror and mirror[1] == counts and
+                            tuple(sum(pending[rid][1][i] for rid in extra) for i in range(5)) == gap):
+                        for rid in extra:
+                            yield pending.pop(rid)[0]
+                            accounted.add(rid)
+                    elif not extra and (not interval or (mirror and mirror[1] == counts)):
+                        # The gap may span days, models and pricing tiers. It is
+                        # visible on the detection date but never priced as one call.
+                        inp, cached, written, output, reasoning = gap
+                        yield Usage(stamp, GAP_MODEL, project, session, inp - cached - written,
+                                    cached, written, output, reasoning, approximate_date=True)
+            interval.clear()
+            continuous = bool(cumulative)
             if cumulative:
                 previous = total
+                previous_stamp = stamp
+                previous_valid = valid
                 seen_totals.add((stamp, total))
                 mirror = pending.get(last_response)
                 if mirror and (mirror[1] == counts or mirror[2] == total):
@@ -353,6 +410,12 @@ def read_codex(path):
                 continue
             recorded_model = clean_model(info.get("model") or payload.get("model")) or model
             yield codex_event(stamp, recorded_model, project, session, counts)
+    for rid in interval:
+        if rid in pending and rid not in accounted:
+            event, _, end = pending[rid]
+            if not previous or not any(end) or end[0] + end[3] > previous[0] + previous[3]:
+                yield event
+                accounted.add(rid)
     for response_id, (stamp, model, project, session, stored) in markers.items():
         if response_id in accounted or not isinstance(stored, dict) or stored.get("response_id") != response_id:
             continue
@@ -429,6 +492,7 @@ MODEL_IDS = {
     281: "claude-sonnet-4", 282: "claude-sonnet-4", 290: "claude-opus-4", 291: "claude-opus-4",
     333: "claude-sonnet-4-5", 334: "claude-sonnet-4-5", 340: "claude-haiku-4-5",
     341: "claude-haiku-4-5", 342: "gpt-oss-120b", 1402: "claude-opus-5-5",
+    1437: "gemini-4-carbon",
     1417: "gemini-4-argon", 1418: "gemini-4-argon", 1419: "gemini-4-argon",
     1050: "gemini-3.1-flash-lite", 1026: "claude-opus-4-6", 1035: "claude-sonnet-4-6",
     1036: "gemini-3.1-pro", 1037: "gemini-3.1-pro", 1016: "gemini-3.1-pro",
@@ -572,9 +636,9 @@ def antigravity_metadata(path):
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "gen_metadata" not in tables:
-            return (), (), b""
-        rows = db.execute("SELECT idx, data FROM gen_metadata ORDER BY idx").fetchall()
+        if not tables.intersection({"gen_metadata", "steps"}):
+            raise ValueError("Unsupported conversation database")
+        rows = db.execute("SELECT idx, data FROM gen_metadata ORDER BY idx").fetchall() if "gen_metadata" in tables else ()
         steps = db.execute(
             "SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx"
         ).fetchall() if "steps" in tables else ()

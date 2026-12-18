@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -16,9 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from opencode_reader import database_path
 from engine import UsageIndex, json_data
 
-APP = "Agent Usage Desk"
+APP = "Agent Usage Desk · 0.7.4 Beta 1"
 UI = Path(__file__).resolve().parent / "ui"
 HOST = UI.parent / "host" / "DeskWindow.exe"
 THEME_ART = {
@@ -193,6 +195,15 @@ def handler_for(index, prefix, preference):
                     return
                 self.reply(json_data({"result": result, **index.prices.info()}).encode(), "application/json; charset=utf-8")
                 return
+            elif self.path.startswith(prefix + "api/history/"):
+                if index.data()[1]["running"]:
+                    self.send_error(409)
+                    return
+                try:
+                    index.history_action(self.path.split("/")[-1])
+                except (ValueError, TypeError, IndexError, sqlite3.Error, OSError):
+                    self.send_error(400)
+                    return
             elif self.path == prefix + "api/quit":
                 if index.data()[1]["running"]:
                     self.send_error(409)
@@ -215,7 +226,7 @@ def handler_for(index, prefix, preference):
                     return
             elif self.path.startswith(source_route):
                 parts = self.path[len(source_route):].split("/")
-                if len(parts) != 2 or parts[0] not in ("claude", "dsh") or parts[1] not in ("auto", "show", "hide"):
+                if len(parts) != 2 or parts[0] not in ("claude", "dsh", "opencode") or parts[1] not in ("auto", "show", "hide"):
                     self.send_error(404)
                     return
                 try:
@@ -269,9 +280,13 @@ def main():
     parser.add_argument("--gemini-root", type=Path)
     parser.add_argument("--claude-root", type=Path)
     parser.add_argument("--dsh-root", type=Path)
+    parser.add_argument("--opencode-db", type=Path)
     args = parser.parse_args()
     home = Path.home()
-    state = args.state or Path(os.getenv("LOCALAPPDATA", home)) / "AgentUsageDesk"
+    local = Path(os.getenv("LOCALAPPDATA", home))
+    state = args.state or local / "AgentUsageDeskBeta"
+    previous = None if args.state or args.codex_root else local / "AgentUsageDesk" / "usage-index.sqlite3"
+    opencode = (args.opencode_db or database_path(home)).expanduser().resolve()
     state.mkdir(parents=True, exist_ok=True)
     active_file = state / "active-url.txt"
     codex = args.codex_root or Path(os.getenv("CODEX_HOME") or home / ".codex")
@@ -286,7 +301,7 @@ def main():
                     open_dashboard(url, state)
             return
         index = UsageIndex(state, codex.resolve(), gemini.resolve(), claude.expanduser().resolve(), dsh.expanduser().resolve(),
-                           offline=args.offline)
+                           offline=args.offline, opencode_db=opencode, previous_index=previous)
         prefix = "/" + secrets.token_urlsafe(24) + "/"
         preference = state / "appearance.txt"
         with ThreadingHTTPServer(("127.0.0.1", 0), handler_for(index, prefix, preference)) as server:
