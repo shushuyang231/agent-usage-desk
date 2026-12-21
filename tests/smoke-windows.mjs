@@ -135,6 +135,12 @@ try {
 
   await waitFor(() => run("Boolean(window.chrome?.webview && !document.querySelector('#total-cost').disabled)"), "Dashboard did not render usage");
   await command("Emulation.setDeviceMetricsOverride", {width: 560, height: 630, deviceScaleFactor: 1, mobile: false});
+  await click("#license-open");
+  await waitFor(() => run("document.querySelector('#license-text').dataset.loaded && document.querySelector('#third-party-text').dataset.loaded"), "License files missing");
+  assert.match(await content("#license-text"), /LicenseRef-MITNC-1\.0/);
+  assert.match(await content("#license-text"), /NO CLAUDE EXCLUSION/);
+  assert.match(await content("#third-party-text"), /CCUSAGE LICENSE/);
+  await click("#license-dialog button[type=submit]");
   await click("#range-toggle");
   assert.equal(await run(`(() => {
     const menu = document.querySelector('#range-options').getBoundingClientRect();

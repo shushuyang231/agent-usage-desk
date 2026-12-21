@@ -671,6 +671,22 @@ async function request(path, method = "GET", data) {
   return response.json();
 }
 
+$("license-open").addEventListener("click", () => {
+  $("license-dialog").showModal();
+  for (const [file, id] of [["LICENSE", "license-text"], ["THIRD_PARTY.txt", "third-party-text"]]) {
+    const pane = $(id);
+    if (pane.dataset.loaded) continue;
+    pane.textContent = "正在读取…";
+    fetch("./" + file).then(response => {
+      if (!response.ok) throw new Error("Missing notice");
+      return response.text();
+    }).then(text => {
+      pane.textContent = text;
+      pane.dataset.loaded = "true";
+    }).catch(() => { pane.textContent = "无法读取本地许可文件，请查看仓库中的 " + file; });
+  }
+});
+
 const themePicker = $("appearance");
 const themeDialog = $("theme-dialog");
 const availableThemes = new Set(root.dataset.themes.split(" "));

@@ -222,6 +222,19 @@ tbody tr:hover { background: #f6f9f5; }
 .table-foot button { min-height: 30px; padding: 5px 8px; }
 footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 15px 1px 0; color: var(--muted); font-size: 12px; }
 
+#license-open {
+  margin-left:auto; padding:0; border:0; background:none; color:var(--muted); font-size:inherit;
+}
+#license-open:hover { color:var(--accent); text-decoration:underline; }
+#license-dialog { width:680px; max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px); overflow:auto; }
+#license-dialog > p { margin-top:12px; font-size:13px; line-height:1.7; color:var(--muted); }
+#license-dialog details { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; }
+#license-dialog summary { cursor:pointer; font-weight:600; color:var(--accent); }
+#license-dialog pre {
+  max-height:38vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px;
+  background:var(--soft-fill, #f2f5f0); border-radius:8px; font:12px/1.55 Consolas, monospace;
+}
+
 :root:has(#cost-dialog[open]) { overflow: hidden; }
 #cost-dialog {
   width: min(760px, calc(100% - 32px)); max-height: calc(100dvh - 34px); overflow: auto;
