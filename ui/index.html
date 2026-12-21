@@ -122,7 +122,9 @@
       </table></div>
       <div class="table-foot"><span id="table-count"></span><div><button id="prev" class="quiet">上一页</button><span id="page-number"></span><button id="next" class="quiet">下一页</button></div></div>
     </section>
-    <footer><span>费用按标准 API 或自定义单价估算</span><span id="pricing-checked"></span></footer>
+    <footer><span>费用按标准 API 或自定义单价估算</span><span id="pricing-checked"></span>
+      <button type="button" id="license-open" aria-haspopup="dialog" aria-controls="license-dialog">源码公开 · MITNC-1.0</button>
+    </footer>
   </main>
   <dialog id="price-dialog" class="settings-dialog" aria-labelledby="price-title">
     <form method="dialog" class="cost-header">
@@ -173,6 +175,16 @@
     </dl>
     <p id="cost-note"></p>
     <div id="cost-rates" class="cost-rates"></div>
+  </dialog>
+  <dialog id="license-dialog" class="settings-dialog" aria-labelledby="license-title">
+    <form method="dialog" class="cost-header">
+      <div><h2 id="license-title">软件与源码许可</h2><p>MIT + NO CLAUDE · MITNC-1.0</p></div>
+      <button class="quiet" type="submit" aria-label="关闭许可说明"><span class="glyph" aria-hidden="true">&#xE711;</span></button>
+    </form>
+    <p>原创程序和源码公开。除第 2 条定义的 Anthropic 等排除对象外，遵守条款的用户可修改、分发和商用。再分发及衍生作品须保留第 2 条限制。</p>
+    <p>七套插画的立绘与图像 © 成都水月雨科技有限公司，已获非商业使用授权。商业使用插画须另获授权。第三方组件遵循各自许可。</p>
+    <details open><summary>MITNC-1.0 许可全文</summary><pre id="license-text" tabindex="0"></pre></details>
+    <details><summary>第三方许可与声明</summary><pre id="third-party-text" tabindex="0"></pre></details>
   </dialog>
   <dialog id="theme-dialog" aria-labelledby="theme-title">
     <form method="dialog" class="appearance-header">

@@ -1,5 +1,7 @@
 # Agent Usage Desk
 
+[源码公开 · MITNC-1.0（MIT + NO CLAUDE）](LICENSE)　·　[第三方许可](THIRD_PARTY.txt)　·　[插画授权](#插画版权与非商业授权)
+
 **在一扇 Windows 窗口里查看 Codex、Google Antigravity、Claude Code 和 DeepSeek Harness 的本机用量。**
 
 Agent Usage Desk 从兼容的本地会话记录统计 token，按模型、项目和会话查看趋势，并按标准 API 单价估算同等用量的美元成本。适合回答「今天用了多少」「哪个项目占得最多」和「如果按 API 单价计，大概值多少钱」。
@@ -144,6 +146,16 @@ $env:Path = "$(Resolve-Path '.venv\Scripts');$env:Path"
 | `ui/` | HTML、CSS、原生 JavaScript 和 Canvas 图表 |
 
 Antigravity 适配器参考了 [ccusage](https://github.com/ryoppippi/ccusage) v20.0.51 的 MIT 代码。第三方声明见 [THIRD_PARTY.txt](THIRD_PARTY.txt)。
+
+## 软件与源码许可
+
+© 2026 Sun Shengyao (shushuyang231)。Agent Usage Desk 公开源码，原创程序、源代码及配套文档采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。
+
+- 除第 2 条定义的排除对象外，遵守许可条款的个人与组织可以使用、修改、分发和商用本项目的原创内容。复制或再分发时请附带完整许可，衍生作品和再许可须保留第 2 条限制。
+- 第 2 条排除 Anthropic, PBC、相关关联方、代表其行事的人员以及条款规定的系统等。独立用户为自身目的选用工具的条件见第 2(c) 条。看板仍支持本地 Claude Code 用量统计。
+- 第三方组件遵循[各自的许可](THIRD_PARTY.txt)。水月雨的立绘、原图及预览图中所含插画独立授权。需要商用时，请使用不含这些素材的经典版构建，或另行取得权利人授权。
+
+完整条款以 [LICENSE](LICENSE) 为准。由于许可限定了使用主体，本项目采用“源码公开”（source-available）的表述。参见[上游协议](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE)和 [OSI 开源定义第 5 条](https://opensource.org/osd#5)。
 
 ## 插画版权与非商业授权
 

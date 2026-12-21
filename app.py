@@ -144,6 +144,8 @@ def handler_for(index, prefix, preference):
                 self.reply(json_data(result).encode(), "application/json; charset=utf-8")
             elif target == "api/prices":
                 self.reply(json_data(index.prices.info()).encode(), "application/json; charset=utf-8")
+            elif target in ("LICENSE", "THIRD_PARTY.txt"):
+                self.reply((UI.parent / target).read_bytes(), "text/plain; charset=utf-8")
             elif target in ASSETS:
                 file = UI / target
                 if file.is_file():
