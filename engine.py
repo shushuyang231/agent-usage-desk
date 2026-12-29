@@ -29,14 +29,18 @@ MODEL_EFFORT = re.compile(
     r"-(?:extra-(?:low|high)|x-?high|max|none|minimal|low|medium|high|(?:non-)?thinking)"
     r"(?=$|-\d{4}-\d{2}-\d{2}$|-\d{8}$)", re.I,
 )
-GEMINI_ROUTING = re.compile(r"^((?:(?:google|gemini|vertex_ai)/)?gemini-(?:4-[a-z]+|3\.8-flash(?:-n)?))-tiered$", re.I)
+GEMINI_ROUTING = re.compile(
+    r"^((?:(?:google|gemini|vertex_ai)/)?gemini-(?:4-[a-z]+|3\.8-flash(?:-n)?))-(?:tiered|control)$", re.I,
+)
+GEMINI_HELIUM_ALIAS = re.compile(r"^((?:(?:google|gemini|vertex_ai)/)?)gemini-helium$", re.I)
 
 
 def display_model(label):
     if not MODEL_FAMILY.match(label):
         return label
     label = MODEL_EFFORT.sub("", label)
-    return GEMINI_ROUTING.sub(r"\1", label)
+    label = GEMINI_ROUTING.sub(r"\1", label)
+    return GEMINI_HELIUM_ALIAS.sub(r"\1gemini-4-helium", label)
 
 
 def json_data(value):

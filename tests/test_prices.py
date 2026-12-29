@@ -6,9 +6,10 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from engine import UsageIndex
+from engine import UsageIndex, display_model
 from price_updates import DAY, PriceStore
 from pricing import BUILTIN, price_for, parse_catalog
+from readers import ag_model
 from test_usage import rollout, token_count
 
 MODEL = "gpt-6.3-astra"
@@ -50,6 +51,39 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(standard.rates, (8, .4, 10, 40))
         self.assertEqual(standard.estimate((8000, 2000, 0, 1000)), (.1048, 0))
         self.assertEqual(price_for(MODEL, "2026-12-12", 272001).rates, (16, .8, 20, 60))
+
+    def test_gemini_helium_and_control_routing(self):
+        for raw in (
+            "gemini-4-helium",
+            "gemini-4-helium-high",
+            "gemini-4-helium-xhigh",
+            "gemini-helium",
+            ag_model("Gemini Helium (XHigh)", 1559),
+            ag_model("", 1556),
+            ag_model("", 1559),
+        ):
+            with self.subTest(raw=raw):
+                plan = price_for(raw, "2026-12-29", 500_000)
+                self.assertEqual(plan.model, "gemini-4-helium")
+                self.assertEqual(plan.rates, (1.5, 0.075, None, 7.5))
+                self.assertFalse(plan.long_context)
+                self.assertEqual(plan.estimate((1_000_000, 1_000_000, 0, 1_000_000)), (9.075, 0))
+                self.assertEqual(display_model(raw), "gemini-4-helium")
+        self.assertEqual(price_for("gemini-4-hydrogen-control", "2026-12-29", 10_000).model, "gemini-4-hydrogen")
+        self.assertEqual(display_model("gemini-4-hydrogen-control"), "gemini-4-hydrogen")
+        self.assertEqual(display_model("gemini-4-hydrogen-tiered-high"), "gemini-4-hydrogen")
+        self.assertEqual(price_for(ag_model("", 1528), "2026-12-29", 10_000).model, "gemini-4-hydrogen")
+        self.assertEqual(price_for(ag_model("", 1532), "2026-12-29", 10_000).model, "gemini-4-neon")
+        self.assertEqual(price_for(ag_model("", 1405), "2026-12-29", 10_000).model, "claude-sonnet-5-5")
+
+        old = deepcopy(BUILTIN)
+        old["revision"] = 2
+        del old["models"]["gemini-4-helium"]
+        self.store.catalog = old
+        with patch("price_updates.download", return_value=BUILTIN):
+            self.assertEqual(self.store.check(manual=True), "updated")
+        catalog = parse_catalog(self.store.cache.read_bytes())
+        self.assertEqual(price_for("gemini-4-helium", "2026-12-29", 100, catalog).rates, (1.5, 0.075, None, 7.5))
 
     @patch("price_updates.download", return_value=BUILTIN)
     def test_daily_interval_restart_and_opt_out(self, fetch):

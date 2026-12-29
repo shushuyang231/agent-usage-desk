@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 2,
-  "updated": "2026-12-12",
+  "revision": 3,
+  "updated": "2026-12-29",
   "models": {
     "gpt-6.3-astra": {"rates": [8, 0.4, 10, 40], "threshold": 272000, "long": [16, 0.8, 20, 60]},
     "gpt-6.2-astra": {"rates": [8, 0.4, 10, 40], "threshold": 272000, "long": [16, 0.8, 20, 60.0]},
@@ -28,6 +28,7 @@
     "gpt-5-mini": {"rates": [0.25, 0.025, null, 2]},
     "gpt-5-nano": {"rates": [0.05, 0.005, null, 0.4]},
     "gemini-4-neon": {"rates": [3, 0.15, null, 15]},
+    "gemini-4-helium": {"rates": [1.5, 0.075, null, 7.5]},
     "gemini-4-hydrogen": {"rates": [1.5, 0.075, null, 7.5]},
     "gemini-3.7-flash": {"rates": [1.5, 0.15, null, 7.5]},
     "gemini-3.6-flash": {"rates": [1.5, 0.15, null, 7.5]},
