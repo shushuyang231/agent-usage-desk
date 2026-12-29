@@ -70,10 +70,14 @@ def base_model(model):
     if name.startswith(("gpt-", "gemini-", "claude-")):
         name = re.sub(r"-(?:extra-low|extra-high|x-?high|medium|high|low|max|minimal|none|(?:non-)?thinking|trial)$", "", name)
     if name.startswith("gemini-4-"):
-        name = name.replace("-tiered", "").removesuffix("-preview")
+        name = name.replace("-tiered", "").replace("-control", "").removesuffix("-preview")
     elif name.startswith("gemini-3.8-flash"):
         name = name.replace("-tiered", "")
-    return {"gpt-5-codex": "gpt-5", "gpt-5.6": "gpt-5.6-sol"}.get(name, name)
+    return {
+        "gpt-5-codex": "gpt-5",
+        "gpt-5.6": "gpt-5.6-sol",
+        "gemini-helium": "gemini-4-helium",
+    }.get(name, name)
 
 
 def price_for(label, day, input_tokens, catalog=BUILTIN, custom=None):
